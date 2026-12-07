@@ -26,16 +26,34 @@ import { editorInfoField, type App, type MarkdownFileInfo, type Plugin } from "o
 const ISSUE_597 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/597";
 const ISSUE_794 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/794";
 const ISSUE_1017 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/1017";
+const ISSUE_1080 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/1080";
+const ISSUE_1086 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/1086";
 
 const research = { path: "Research.md", basename: "Research" };
 
 function mainWindowWorkspace(popoutDocs: Document[] = []) {
   return {
     on: jest.fn(),
+    onLayoutReady: (callback: () => void) => callback(),
     rootSplit: { doc: document },
     iterateAllLeaves: (visit: (leaf: unknown) => void) =>
       [document, ...popoutDocs].forEach((doc) => visit({ getContainer: () => ({ doc }) })),
   };
+}
+
+function workspaceBeforeLayout(popoutDocs: Document[]) {
+  const loaded = mainWindowWorkspace(popoutDocs);
+  const pending: Array<() => void> = [];
+  const workspace = {
+    ...loaded,
+    onLayoutReady: (callback: () => void) => pending.push(callback),
+    rootSplit: null as typeof loaded.rootSplit | null,
+  };
+  const loadLayout = () => {
+    workspace.rootSplit = loaded.rootSplit;
+    pending.forEach((callback) => callback());
+  };
+  return { app: { workspace } as unknown as App, loadLayout };
 }
 
 function readingNote(text: string, popoutDocs: Document[] = []) {
@@ -271,6 +289,46 @@ describe("selectionWatcher", () => {
       unload();
     });
 
+    it(`reads the input sources when an editor with no note of its own, such as a Canvas card's, changes its selection (${ISSUE_1086})`, () => {
+      const { plugin, extension, unload } = fakePlugin({
+        workspace: mainWindowWorkspace(),
+      } as unknown as App);
+      const board = { path: "Boards/Plan.canvas", basename: "Plan" };
+      const source = jest.fn(
+        () => (): SelectionReport => ({
+          location: board.path,
+          key: `canvas:${board.path}:First`,
+          context: {
+            id: "card",
+            content: "First",
+            sourceType: "note",
+            noteTitle: board.basename,
+            notePath: board.path,
+            startLine: 0,
+            endLine: 0,
+          },
+        })
+      );
+      watchSelections(plugin, [source]);
+      const cardEditor = new EditorView({
+        doc: "First idea",
+        parent: document.body,
+        extensions: [
+          extension(),
+          (editorInfoField as unknown as StateField<unknown>).init(() => ({ file: null })),
+        ],
+      });
+
+      cardEditor.focus();
+      cardEditor.dispatch({ selection: { anchor: 0, head: 5 } });
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "First", notePath: board.path }),
+      ]);
+      cardEditor.destroy();
+      unload();
+    });
+
     it(`reads clicks in the main window and in already-open popouts when another window was focused at load (${ISSUE_1017})`, () => {
       const settingsWindow = document.implementation.createHTMLDocument("Settings");
       const popout = document.implementation.createHTMLDocument("Popout");
@@ -285,6 +343,29 @@ describe("selectionWatcher", () => {
       } finally {
         window.activeDocument = focusedAtLoad;
       }
+      document.dispatchEvent(new Event("pointerup"));
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "box1 rectangle" }),
+      ]);
+
+      source = drawingSource("box2 ellipse");
+      popout.dispatchEvent(new Event("pointerup"));
+      jest.advanceTimersByTime(500);
+      expect(getSelectedTextContexts()).toEqual([
+        expect.objectContaining({ content: "box2 ellipse" }),
+      ]);
+      unload();
+    });
+
+    it(`starts before the workspace layout exists and reads clicks in the main window and restored popouts once it loads (${ISSUE_1080})`, () => {
+      const popout = document.implementation.createHTMLDocument("Popout");
+      const { app, loadLayout } = workspaceBeforeLayout([popout]);
+      const { plugin, unload } = fakePlugin(app);
+      let source = drawingSource("box1 rectangle");
+
+      watchSelections(plugin, [() => source]);
+      loadLayout();
       document.dispatchEvent(new Event("pointerup"));
       jest.advanceTimersByTime(500);
       expect(getSelectedTextContexts()).toEqual([

@@ -91,6 +91,7 @@ import {
 import { buildBuiltinSeedFs } from "./skills/builtin/miyoSearchSeed";
 import { trackTabStripShown } from "@/agentMode/ui/trackTabStripShown";
 import { FEEDBACK_OFFER_EXTENSION } from "@/agentMode/session/feedback/feedbackOffer";
+import { SIGN_IN_OFFER_EXTENSION } from "@/agentMode/session/signInOffer";
 import { runsRelaySkillScript } from "@/builtinSkills/builtinSkills";
 import {
   createDefaultAskUserQuestionPrompter,
@@ -425,6 +426,7 @@ export function createAgentSessionManager(
     persistenceManager,
     sessionIndex,
     chatExtensions: [
+      SIGN_IN_OFFER_EXTENSION,
       FEEDBACK_OFFER_EXTENSION,
       AGENT_DRAFT_CARD_EXTENSION,
       ...(connectionManager
@@ -446,17 +448,11 @@ export function createAgentSessionManager(
     onChatReopened: restoreRelayedRuns,
   });
   managerRef = manager;
-  // Agents read Copilot's tool list once per session, so a connected or disconnected service reaches open chats through Reload.
-  // https://github.com/Brevilabs/obsidian-copilot-private/issues/857
-  connectorTools?.subscribeToToolSetChange((affectsBackend) => {
-    for (const descriptor of listBackendDescriptors().filter(({ id }) => affectsBackend(id))) {
-      void manager
-        .noteSpawnConfigChanged(descriptor.id, "connectors changed")
-        .catch((error) =>
-          logError(`[AgentMode] restart after connectors change failed: ${descriptor.id}`, error)
-        );
-    }
-  });
+  if (connectorTools) {
+    plugin.register(
+      connectorTools.subscribeToToolSetChange(() => copilotMcpServer.notifyToolsChanged())
+    );
+  }
   trackTabStripShown(plugin, manager);
   // `noteSpawnConfigChanged` holds the restart behind Reload while a session is open: a skill
   // file an agent just wrote must not close the conversation that asked for it. https://github.com/Brevilabs/obsidian-copilot-private/issues/475

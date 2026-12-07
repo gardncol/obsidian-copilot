@@ -1,13 +1,13 @@
 import { useChatRelevantNotesContext } from "@/agentMode/ui/hooks/useChatRelevantNotesContext";
 import AgentChatMessages from "@/agentMode/ui/AgentChatMessages";
-import { ChatQuotePopover, type ChatQuote } from "@/agentMode/ui/ChatQuotePopover";
-import { v4 as uuidv4 } from "uuid";
+import { ChatQuotePopover, type OpenedChatQuote } from "@/agentMode/ui/ChatQuotePopover";
 import { AgentChatControls } from "@/agentMode/ui/AgentChatControls";
 import { AgentChatInput } from "@/agentMode/ui/AgentChatInput";
 import { openReportIssueModal } from "@/agentMode/ui/ReportIssueModal";
 import { formatChatReportNote } from "@/agentMode/session/feedback/feedbackOffer";
 import AgentContextMeter from "@/agentMode/ui/AgentContextMeter";
 import { AgentLandingStack } from "@/agentMode/ui/AgentLandingStack";
+import { AgentHomeHeading } from "@/agentMode/ui/AgentHomeHeading";
 import { CreateProjectPanel } from "@/projects/ui/CreateProjectPanel";
 import { AgentModeStatus } from "@/agentMode/ui/AgentModeStatus";
 import { AgentStatusCard } from "@/agentMode/ui/AgentStatusCard";
@@ -23,11 +23,6 @@ import { TaskDetailView } from "@/agentMode/ui/TaskDetailView";
 import { runningTasks, taskDisplayStatus } from "@/agentMode/ui/taskDisplay";
 import { AgentHomeReleaseUpdate } from "@/components/release-update/AgentHomeReleaseUpdate";
 import { RelevantNotes } from "@/components/chat-components/RelevantNotes";
-import { CopilotBrandIcon } from "@/components/ui/CopilotBrandIcon";
-import {
-  nextProjectLandingPlacement,
-  type ProjectLandingPlacement,
-} from "@/projects/projectLandingPlacement";
 import { AgentHomeShelf, type AgentHomeShelfSection } from "@/agentMode/ui/AgentHomeShelf";
 import { ArchivedChatsModal, createProjectArchiveActions } from "@/agentMode/ui/ArchivedChatsModal";
 import { GlobalRecentChatsSection } from "@/agentMode/ui/GlobalRecentChatsSection";
@@ -43,7 +38,6 @@ import { useRelevantNotesPaneOpen } from "@/agentMode/ui/useRelevantNotesPaneOpe
 import { useAgentChatRuntimeState } from "@/agentMode/ui/hooks/useAgentChatRuntimeState";
 import { useManagerSetSnapshot } from "@/agentMode/ui/hooks/useManagerSetSnapshot";
 import { openSessionsSidebar } from "@/agentMode/navigator/openSessionsSidebar";
-import { useSessionsSidebarOpen } from "@/agentMode/navigator/hooks/useSessionsSidebarOpen";
 import { useAgentHistoryControls } from "@/agentMode/ui/hooks/useAgentHistoryControls";
 import { useIsChatArchived } from "@/agentMode/ui/hooks/useIsChatArchived";
 import { useAgentInputDrafts } from "@/agentMode/ui/hooks/useAgentInputDrafts";
@@ -56,7 +50,7 @@ import { useRefreshEmptyLandingOnContextSourceChange } from "@/projects/hooks/us
 import { useAgentModelPicker } from "@/agentMode/ui/useAgentModelPicker";
 import { useAgentModePicker } from "@/agentMode/ui/useAgentModePicker";
 import { useSessionBackendDescriptor } from "@/agentMode/ui/useBackendDescriptor";
-import { pickRandomGreeting } from "@/agentMode/ui/landingGreetings";
+import { useIsShorterThan } from "@/hooks/useIsShorterThan";
 import { backendRegistry, listBackendDescriptors } from "@/agentMode/backends/registry";
 import { buildAgentModelChoices } from "@/agentMode/ui/agentModelPickerHelpers";
 import {
@@ -93,7 +87,7 @@ import {
   unlockCustomAgents,
   useReadOnlyChatAgent,
 } from "@/agents/ui/LockedAgentNotices";
-import { openLockedAgentProfile, renderNewAgentButton } from "@/agents/ui/lockedCustomAgents";
+import { openLockedAgentProfile, useNewAgentAction } from "@/agents/ui/lockedCustomAgents";
 import { agentComposerHint, useAgentHomeSelection } from "@/agents/ui/useAgentHomeSelection";
 import { CustomAgentStoreContext, useCustomAgents } from "@/agents/ui/useCustomAgents";
 import { useAgentSetupProblems } from "@/agents/agentMode/useAgentSetupProblems";
@@ -103,7 +97,6 @@ import type { AgentSessionManager } from "@/agentMode/session/AgentSessionManage
 import { GLOBAL_SCOPE } from "@/agentMode/session/scope";
 import { type ProjectConfig } from "@/aiParams";
 import { createProjectAndEnter } from "@/projects/ui/AgentProjectCreateForm";
-import { TruncatedText } from "@/components/TruncatedText";
 import { AppContext } from "@/context";
 import { ChatInputProvider, useChatInput } from "@/context/ChatInputContext";
 import { useChatFileDrop } from "@/hooks/useChatFileDrop";
@@ -138,6 +131,9 @@ interface AgentHomeProps {
 }
 
 const EMPTY_PROJECT_NAMES_BY_ID: Readonly<Record<string, string>> = Object.freeze({});
+// A chat pane under this height, as in a sidebar split top and bottom, picks its teammate from one dropdown line.
+// https://github.com/Brevilabs/obsidian-copilot-private/issues/1078
+const SHORT_PANE_PX = 600;
 
 const AgentHomeInternal: React.FC<AgentHomeProps> = ({
   backend,
@@ -175,6 +171,7 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
   const replyRunning = draft.loading || isReplyRunning;
 
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const shortPane = useIsShorterThan(rootEl, SHORT_PANE_PX);
   const [transcriptEl, setTranscriptEl] = useState<HTMLDivElement | null>(null);
   const [openedTask, setOpenedTask] = useState<{ sessionId: string; toolCallId: string } | null>(
     null
@@ -295,7 +292,6 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
   const {
     chatHistoryItems,
     archivedChatItems,
-    chatHistorySettled,
     loadChatHistory: handleLoadChatHistory,
     loadChat: handleLoadChat,
     updateChatTitle: handleUpdateChatTitle,
@@ -354,11 +350,11 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
     openSessionsSidebar(plugin).catch((e) => logError("[AgentMode] open sidebar failed", e));
   }, [plugin]);
 
-  const navigatorOpen = useSessionsSidebarOpen(app);
-
-  const handleExitProject = useCallback(() => {
-    manager.exitProject().catch((e) => {
-      logError("[AgentMode] exit project failed", e);
+  // Home promises the start screen, so it never brings back a chat left open outside the project.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1087
+  const handleGoHome = useCallback(() => {
+    manager.openGlobalLanding().catch((e) => {
+      logError("[AgentMode] go home failed", e);
       new Notice("Failed to leave project. Please try again.");
     });
   }, [manager]);
@@ -417,10 +413,10 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
   useChatRelevantNotesContext(app, rootEl, chatInputId, draft, messages, activeProject);
 
   const { setContextFolders, setQuotes } = draft;
-  const addQuote = useCallback(
-    (quote: ChatQuote) =>
-      setQuotes((previous) => [...previous, { id: uuidv4(), sourceType: "chat", ...quote }]),
-    [setQuotes]
+  const [openedQuote, setOpenedQuote] = useState<OpenedChatQuote | null>(null);
+  const openQuoteFromBadge = useCallback(
+    (id: string, badge: HTMLElement) => setOpenedQuote({ id, badge }),
+    []
   );
   const addContextFolders = useCallback(
     (folderPaths: string[]) =>
@@ -495,7 +491,7 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
         }),
     }).open();
   }, [app, customAgents, getAgentModelChoices, selectAgent, focusInput, insertTextWithPills]);
-  const newAgentButton = renderNewAgentButton(customAgentsGate, {
+  const newAgent = useNewAgentAction(customAgentsGate, {
     emphasized: agentHome.agents.length === 0,
     onCreate: openCreateAgentDialog,
   });
@@ -590,19 +586,6 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
     draftEmpty: draftIsEmpty,
     refresh: refreshContextForEmptyLanding,
   });
-
-  const landingVisitKey = isProjectLanding ? `${activeProjectId}\0${sessionId}` : null;
-  const placementRef = useRef<ProjectLandingPlacement | null>(null);
-  placementRef.current = nextProjectLandingPlacement(placementRef.current, landingVisitKey, {
-    settled: chatHistorySettled,
-    chatCount: chatHistoryItems.length,
-    archivedChatCount: archivedChatItems.length,
-  });
-  const projectPlacement = placementRef.current;
-  const isProjectContextInline = projectPlacement?.standalone === true;
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionId intentionally re-rolls the otherwise argument-free greeting factory
-  const greeting = useMemo(() => pickRandomGreeting(), [sessionId]);
 
   useEffect(() => {
     if (isLanding) void handleLoadChatHistory();
@@ -770,15 +753,6 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
     ]
   );
 
-  const projectShelfSections = useMemo(
-    () =>
-      isProjectContextInline
-        ? projectLandingSections.filter((section) => section.id === "project-files")
-        : projectLandingSections,
-    [isProjectContextInline, projectLandingSections]
-  );
-  const showProjectShelf = isProjectContextInline ? !isOrphanedProject : projectPlacement !== null;
-
   const hasChatMovedFrom = useCallback(
     (from: AgentChatBackend) =>
       manager.getActiveSession()?.chatInputId === chatInputId &&
@@ -809,6 +783,7 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
         projectFolderPath={projectFolderPath}
         hasChatMovedFrom={hasChatMovedFrom}
         placeholder={agentComposerHint(agentHome.selected)}
+        onSelectedTextClick={openQuoteFromBadge}
       />
     </ChatAgentsContext.Provider>
   );
@@ -843,13 +818,13 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
     ) : null;
 
   const showProjectHero = isProjectLanding && !isOrphanedProject;
-  const heroText = showProjectHero ? `Chat in ${projectName}` : greeting;
   const hero = (
     <AgentRoster
       agents={agentHome.agents}
       selectedSlug={agentHome.selected?.slug ?? null}
       onSelect={(slug) => void agentHome.select(slug)}
-      newAgentButton={newAgentButton}
+      newAgent={newAgent}
+      compact={shortPane}
       onOpenProfile={profile.open}
       onTogglePin={(agent) => {
         if (customAgents) void toggleAgentPin(customAgents, agent);
@@ -866,15 +841,11 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
           : undefined
       }
       emptyHero={
-        <div className="tw-flex tw-min-w-0 tw-items-center tw-justify-center tw-gap-3">
-          {!newAgentButton && <CopilotBrandIcon className="tw-size-6 tw-shrink-0 tw-text-normal" />}
-          <TruncatedText
-            className="tw-min-w-0 tw-text-3xl tw-font-[330] tw-text-normal"
-            tooltipContent={heroText}
-          >
-            {heroText}
-          </TruncatedText>
-        </div>
+        <AgentHomeHeading
+          projectName={showProjectHero ? projectName : null}
+          shortPane={shortPane}
+          showBrandIcon={!newAgent}
+        />
       }
     />
   );
@@ -940,12 +911,11 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
           <AgentProjectHeader
             projectName={headerName}
             onOpenHome={handleOpenProjectHome}
-            onExit={handleExitProject}
+            onExit={handleGoHome}
             orphaned={headerOrphaned}
             onOpenSettings={headerProjectActions?.edit}
             onRevealFolder={headerProjectActions?.reveal}
             isProjectHome={isProjectLanding}
-            navigatorOpen={navigatorOpen}
             menu={
               activeProject ? (
                 <ProjectInfoPopover
@@ -1041,6 +1011,7 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
                 )}
                 {isLanding ? (
                   <AgentLandingStack
+                    compactHero={shortPane}
                     hero={hero}
                     composer={
                       <>
@@ -1067,14 +1038,12 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
                     }
                     shelf={
                       isProjectLanding ? (
-                        showProjectShelf ? (
-                          <AgentHomeShelf
-                            key={activeProjectId}
-                            sections={projectShelfSections}
-                            activeSectionId={projectShelfTab}
-                            onSectionSelect={setProjectShelfTab}
-                          />
-                        ) : null
+                        <AgentHomeShelf
+                          key={activeProjectId}
+                          sections={projectLandingSections}
+                          activeSectionId={projectShelfTab}
+                          onSectionSelect={setProjectShelfTab}
+                        />
                       ) : (
                         <AgentHomeShelf
                           sections={landingSections}
@@ -1119,7 +1088,10 @@ const AgentHomeInternal: React.FC<AgentHomeProps> = ({
                       <ChatQuotePopover
                         scopeEl={transcriptEl}
                         container={rootEl}
-                        onAdd={addQuote}
+                        quotes={draft.quotes}
+                        setQuotes={setQuotes}
+                        opened={openedQuote}
+                        onOpenedChange={setOpenedQuote}
                       />
                       <ChatAgentsContext.Provider value={chatAgents}>
                         <ChatRunsContext.Provider value={hasRun}>

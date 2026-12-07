@@ -15,6 +15,7 @@ import { BrevilabsClient } from "@/LLMProviders/brevilabsClient";
 import ChainOwner from "@/LLMProviders/chainOwner";
 import { clearSelection, reportSelection, subscribeSelection } from "@/selection/selectionStore";
 import { watchSelections } from "@/selection/selectionWatcher";
+import { activeCanvasSelection } from "@/selection/canvasSelection";
 import { activeDrawingSelection } from "@/excalidraw/excalidrawApi";
 import { activePdfSelection } from "@/pdf/pdfSelection";
 import { registerCommands } from "@/commands";
@@ -71,9 +72,9 @@ import {
   persistSettings,
   loadSettingsWithKeychain,
   flushPersistence,
+  readStoredSettings,
   resetPersistenceState,
 } from "@/services/settingsPersistence";
-import { UserMemoryManager } from "@/memory/UserMemoryManager";
 import { watchMiyoFolderName } from "@/miyo/miyoUtils";
 import { clearRecordedPromptPayload } from "@/LLMProviders/chainRunner/utils/promptPayloadRecorder";
 import {
@@ -106,6 +107,7 @@ import {
 import { ensureCopilotSubfolders, getEffectiveConversationsFolder } from "@/settings/copilotFolder";
 import { revealHiddenCopilotFolder } from "@/settings/revealCopilotFolder";
 import { buildUpgradeRelocationEntries } from "@/settings/upgradeNotice";
+import { DeviceLicenseState } from "@/settings/deviceLicenseState";
 import { dehydrateDeviceProfile, hydrateDeviceProfile } from "@/settings/deviceProfiles";
 import { getDeviceId } from "@/utils/deviceId";
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
@@ -130,6 +132,7 @@ import {
   FileSystemAdapter,
   MarkdownView,
   Menu,
+  normalizePath,
   Notice,
   Plugin,
   TFile,
@@ -194,7 +197,6 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
   modelManagement!: ModelManagementApi;
   selfHostWebSearchAgentBridge?: Readonly<SelfHostWebSearchAgentBridge>;
   private ribbonIconEl?: HTMLElement;
-  userMemoryManager: UserMemoryManager;
   quickAskController: QuickAskController;
   chatSelectionHighlightController: ChatSelectionHighlightController;
   private lastActiveChatViewType: typeof CHAT_VIEWTYPE | typeof CHAT_AGENT_VIEWTYPE = CHAT_VIEWTYPE;
@@ -202,6 +204,10 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
   private readonly chatHistoryLastAccessedAtManager = new RecentUsageManager<string>();
   private startupMigrationItems: StartupMigrationItem[] = [];
   private loadedCopilotFolder: unknown;
+  private readonly deviceLicenseState = new DeviceLicenseState({
+    loadLocalStorage: (key) => this.app.loadLocalStorage(key),
+    saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+  });
   private pluginLifecycleActive = true;
   private initialization: Promise<void> = Promise.resolve();
   private readonly startedViewCreators = new Map<string, ViewCreator>();
@@ -492,8 +498,6 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
     );
     this.chatUIState = new ChatManagerChatUIState(chatManager);
 
-    this.userMemoryManager = new UserMemoryManager(this.app);
-
     this.quickAskController = new QuickAskController(this);
     this.registerEditorExtension(this.quickAskController.createExtension());
     this.registerEditorExtension(releaseCursorAssociation);
@@ -643,7 +647,9 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
   private async runStartupMigrations(isLegacyUpgrade: boolean): Promise<void> {
     const initialSettings = getSettings();
     const needsLicenseReentry =
-      isLegacyUpgrade && initialSettings.isPaidUser === true && !initialSettings.plusLicenseKey;
+      isLegacyUpgrade &&
+      this.deviceLicenseState.syncedIsPaidUser &&
+      !initialSettings.plusLicenseKey;
     const task = (
       result: Promise<StartupMigrationItem | null>,
       failure: StartupMigrationItem,
@@ -702,7 +708,7 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
           id: "copilot-license",
           title: "Copilot license",
           status: "action-required",
-          summary: "Copilot could not restore the previous paid status after the upgrade.",
+          summary: "Copilot could not restore the previous paid status after the update.",
           details: ["Re-enter the license key in Copilot Settings to restore paid features."],
         }
       : null;
@@ -719,7 +725,7 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
           this.app,
           () => {},
           formatStartupMigrationSummary(items),
-          "Copilot upgrade summary",
+          "Copilot update summary",
           "Done",
           ""
         ).open();
@@ -910,6 +916,7 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
     watchSelections(this, [
       activeDrawingSelection,
       activePdfSelection,
+      activeCanvasSelection,
       ...(this.TurnDiffView ? [this.TurnDiffView.activeSelection] : []),
     ]);
   }
@@ -1133,7 +1140,16 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
   }
 
   async loadSettings() {
-    const rawData = (await this.loadData()) as unknown;
+    const adapter = this.app.vault.adapter;
+    const rawData = await readStoredSettings(
+      {
+        path: normalizePath(`${this.manifest.dir ?? ""}/data.json`),
+        read: () => this.loadData() as Promise<unknown>,
+        exists: (path) => adapter.exists(path),
+        copy: (from, to) => adapter.copy(from, to),
+      },
+      new Date()
+    );
     this.loadedCopilotFolder = (rawData as { copilotFolder?: unknown } | null)?.copilotFolder;
     // The keychain bootstrap may persist a sparse snapshot of the raw on-disk
     // data (vaultId backfill) before settings are hydrated. That snapshot is
@@ -1154,14 +1170,21 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
         }),
       (item) => this.startupMigrationItems.push(item)
     );
-    setSettings(hydrateDeviceProfile(settings, getDeviceId(this.app)));
+    setSettings(
+      hydrateDeviceProfile(this.deviceLicenseState.hydrate(settings), getDeviceId(this.app))
+    );
   }
 
   // Single choke point for persisted writes; the load-time keychain bootstrap bypasses it via
   // `super.saveData` (see `loadSettings`).
   // https://github.com/logancyang/obsidian-copilot/issues/2539
   async saveData(data: unknown): Promise<void> {
-    return super.saveData(dehydrateDeviceProfile(data as CopilotSettings, getDeviceId(this.app)));
+    return super.saveData(
+      dehydrateDeviceProfile(
+        this.deviceLicenseState.dehydrate(data as CopilotSettings),
+        getDeviceId(this.app)
+      )
+    );
   }
 
   async loadCopilotChatHistory() {
@@ -1401,16 +1424,6 @@ export default class CopilotPlugin extends Plugin implements CopilotStartup {
   async handleNewChat() {
     clearRecordedPromptPayload();
     await logFileManager.clear();
-
-    if (getSettings().enableRecentConversations) {
-      try {
-        const chainManager = this.chainOwner.getCurrentChainManager();
-        const chatModel = chainManager.chatModelManager.getChatModel();
-        this.userMemoryManager.addRecentConversation(this.chatUIState.getMessages(), chatModel);
-      } catch (error) {
-        logInfo("Failed to analyze chat messages for memory:", error);
-      }
-    }
 
     await this.autosaveCurrentChat();
 

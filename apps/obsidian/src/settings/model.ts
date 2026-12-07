@@ -14,6 +14,7 @@ import type {
   BackendConfig,
   BackendType,
   ConfiguredModel,
+  CopilotPlusModelChoices,
   PersistedCopilotPlusCatalog,
   Provider,
 } from "@/modelManagement";
@@ -119,10 +120,6 @@ export interface CopilotSettings {
   autonomousAgentEnabledToolIds: string[];
   reasoningEffort: "minimal" | "low" | "medium" | "high";
   verbosity: "low" | "medium" | "high";
-  memoryFolderName: string;
-  enableRecentConversations: boolean;
-  maxRecentConversations: number;
-  enableSavedMemory: boolean;
   quickCommandModelKey: string | undefined;
   quickCommandIncludeNoteContext: boolean;
   autoAcceptEdits: boolean;
@@ -164,6 +161,9 @@ export interface CopilotSettings {
   // One value because the lineup and which of it a license switches on must not disagree:
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/319
   copilotPlusCatalog: PersistedCopilotPlusCatalog;
+  // Keyed by wire id, not configuredModelId, because a sign-out deletes the rows and a sign-in re-adds them under new ids:
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1053
+  copilotPlusModelChoices: CopilotPlusModelChoices;
   connectors: ConnectorConnection[];
   customConnectors: CustomConnectorConfig[];
 }
@@ -233,6 +233,8 @@ const EMPTY_COPILOT_PLUS_CATALOG = Object.freeze({
   models: Object.freeze([]),
   defaultEnabledIds: Object.freeze([]),
 }) as unknown as PersistedCopilotPlusCatalog;
+
+const EMPTY_COPILOT_PLUS_MODEL_CHOICES = Object.freeze({}) as unknown as CopilotPlusModelChoices;
 
 const EMPTY_COPILOT_ROOT_HISTORY = Object.freeze([]) as unknown as string[];
 
@@ -489,6 +491,12 @@ export function sanitizeSettings(settings: CopilotSettings): CopilotSettings {
   // would only cut off answers the model was willing to finish.
   // https://github.com/logancyang/obsidian-copilot-preview/issues/312
   delete sanitizedSettingsRecord.maxTokens;
+  // Teammate memory replaced the pre-V4 memory files, so their settings no longer control anything.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1092
+  delete sanitizedSettingsRecord.memoryFolderName;
+  delete sanitizedSettingsRecord.enableRecentConversations;
+  delete sanitizedSettingsRecord.maxRecentConversations;
+  delete sanitizedSettingsRecord.enableSavedMemory;
 
   if (
     legacyEnableSelfHostedSearch !== undefined &&
@@ -591,28 +599,6 @@ export function sanitizeSettings(settings: CopilotSettings): CopilotSettings {
   };
   sanitizedSettings.autonomousAgentEnabledToolIds =
     sanitizedSettings.autonomousAgentEnabledToolIds.map((id) => toolIdRenames[id] ?? id);
-
-  if (
-    !sanitizedSettings.memoryFolderName ||
-    typeof sanitizedSettings.memoryFolderName !== "string"
-  ) {
-    sanitizedSettings.memoryFolderName = DEFAULT_SETTINGS.memoryFolderName;
-  }
-
-  if (typeof sanitizedSettings.enableRecentConversations !== "boolean") {
-    sanitizedSettings.enableRecentConversations = DEFAULT_SETTINGS.enableRecentConversations;
-  }
-
-  if (typeof sanitizedSettings.enableSavedMemory !== "boolean") {
-    sanitizedSettings.enableSavedMemory = DEFAULT_SETTINGS.enableSavedMemory;
-  }
-
-  const maxRecentConversations = Number(settingsToSanitize.maxRecentConversations);
-  if (isNaN(maxRecentConversations) || maxRecentConversations < 10 || maxRecentConversations > 50) {
-    sanitizedSettings.maxRecentConversations = DEFAULT_SETTINGS.maxRecentConversations;
-  } else {
-    sanitizedSettings.maxRecentConversations = maxRecentConversations;
-  }
 
   if (typeof sanitizedSettings.autosaveChat !== "boolean") {
     sanitizedSettings.autosaveChat = DEFAULT_SETTINGS.autosaveChat;
@@ -746,6 +732,12 @@ export function sanitizeSettings(settings: CopilotSettings): CopilotSettings {
     cachedCatalog.defaultEnabledIds.every((id) => typeof id === "string");
   if (!catalogIsUsable) {
     sanitizedSettings.copilotPlusCatalog = EMPTY_COPILOT_PLUS_CATALOG;
+  }
+  // Absent on every data.json written before choices were kept, and arbitrary on a synced or hand-edited one.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1053
+  const modelChoices = sanitizedSettings.copilotPlusModelChoices;
+  if (!modelChoices || typeof modelChoices !== "object" || Array.isArray(modelChoices)) {
+    sanitizedSettings.copilotPlusModelChoices = EMPTY_COPILOT_PLUS_MODEL_CHOICES;
   }
   if (
     !sanitizedSettings.backends ||

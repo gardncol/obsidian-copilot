@@ -44,14 +44,13 @@ export const COPILOT_FOLDER_ROOT = "copilot";
 export const DEFAULT_COPILOT_FOLDER = COPILOT_FOLDER_ROOT;
 const DEFAULT_CHAT_HISTORY_FOLDER = `${COPILOT_FOLDER_ROOT}/copilot-conversations`;
 const DEFAULT_CUSTOM_PROMPTS_FOLDER = `${COPILOT_FOLDER_ROOT}/copilot-custom-prompts`;
-const DEFAULT_MEMORY_FOLDER = `${COPILOT_FOLDER_ROOT}/memory`;
 const DEFAULT_SYSTEM_PROMPTS_FOLDER = `${COPILOT_FOLDER_ROOT}/system-prompts`;
 const DEFAULT_PROJECTS_FOLDER = `${COPILOT_FOLDER_ROOT}/projects`;
 export const DEFAULT_SKILLS_FOLDER = `${COPILOT_FOLDER_ROOT}/skills`;
 const DEFAULT_CONVERTED_DOC_OUTPUT_FOLDER = "";
 export const COPILOT_CONVERSATION_TAG = "copilot-conversation";
 export const DEFAULT_QA_EXCLUSIONS_SETTING = COPILOT_FOLDER_ROOT;
-export const DEFAULT_SYSTEM_PROMPT = `You are Obsidian Copilot, a helpful assistant that integrates AI to Obsidian note-taking.
+export const DEFAULT_SYSTEM_PROMPT = `You are a helpful assistant working inside Obsidian Copilot, which brings AI to Obsidian note-taking.
   1. Never mention that you do not have access to something. Always rely on the user provided context.
   2. Always answer to the best of your knowledge. If you are unsure about something, say so and ask the user to provide more context.
   3. If the user mentions "note", it most likely means an Obsidian note in the vault, not the generic meaning of a note.
@@ -363,6 +362,7 @@ export const COMMAND_IDS = {
   // Keeps the legacy refresh id so hotkey bindings survive the upgrade.
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/282
   REFRESH_MIYO_INDEX: "index-vault-to-copilot-index",
+  SEARCH_NOTES_WITH_MIYO: "search-notes-with-miyo",
   LOAD_COPILOT_CHAT_CONVERSATION: "load-copilot-chat-conversation",
   NEW_CHAT: "new-chat",
   NEW_AGENT_CHAT: "new-agent-chat",
@@ -392,6 +392,7 @@ export const COMMAND_NAMES: Record<CommandId, string> = {
   [COMMAND_IDS.COUNT_WORD_AND_TOKENS_SELECTION]: "Count words and tokens in selection",
   [COMMAND_IDS.DEBUG_WORD_COMPLETION]: "Word completion: Debug",
   [COMMAND_IDS.REFRESH_MIYO_INDEX]: "Refresh Miyo index",
+  [COMMAND_IDS.SEARCH_NOTES_WITH_MIYO]: "Search notes with Miyo",
   [COMMAND_IDS.LOAD_COPILOT_CHAT_CONVERSATION]: "Load Copilot Quick Chat history",
   [COMMAND_IDS.NEW_CHAT]: "New Copilot Quick Chat",
   [COMMAND_IDS.NEW_AGENT_CHAT]: "New Copilot Chat",
@@ -433,6 +434,7 @@ export const COMMAND_ICONS: Partial<Record<CommandId, string>> = {
   [COMMAND_IDS.ADD_CUSTOM_COMMAND]: "plus-circle",
   [COMMAND_IDS.APPLY_CUSTOM_COMMAND]: "play-circle",
   [COMMAND_IDS.REFRESH_MIYO_INDEX]: "refresh-cw",
+  [COMMAND_IDS.SEARCH_NOTES_WITH_MIYO]: "search",
   [COMMAND_IDS.CLEAR_COPILOT_CACHE]: "eraser",
   [COMMAND_IDS.COUNT_TOTAL_VAULT_TOKENS]: "calculator",
   [COMMAND_IDS.COUNT_WORD_AND_TOKENS_SELECTION]: "hash",
@@ -538,14 +540,9 @@ export const DEFAULT_SETTINGS: CopilotSettings = {
     "youtubeTranscription",
     "writeFile",
     "editFile",
-    "updateMemory",
   ],
   reasoningEffort: DEFAULT_MODEL_SETTING.REASONING_EFFORT,
   verbosity: DEFAULT_MODEL_SETTING.VERBOSITY,
-  memoryFolderName: DEFAULT_MEMORY_FOLDER,
-  enableRecentConversations: true,
-  maxRecentConversations: 30,
-  enableSavedMemory: true,
   quickCommandModelKey: undefined,
   quickCommandIncludeNoteContext: true,
   autoAcceptEdits: false,
@@ -571,6 +568,7 @@ export const DEFAULT_SETTINGS: CopilotSettings = {
   configuredModels: [],
   backends: {},
   copilotPlusCatalog: { models: [], defaultEnabledIds: [] },
+  copilotPlusModelChoices: {},
   connectors: [],
   customConnectors: [],
 };

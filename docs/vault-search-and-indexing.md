@@ -8,7 +8,7 @@ Miyo is a local-first knowledge service built for more than one plugin. It can s
 
 Semantic search from Copilot V3 has moved to Miyo. Connect Miyo and turn on **Semantic search for agents** for a more powerful local-first path. Copilot no longer exposes controls for its old in-plugin index.
 
-When you upgrade, Copilot removes its retired index settings and recognized index files. It deletes only files that match Copilot's exact legacy index naming scheme. Other files in your vault and Obsidian configuration folder are left alone. If cleanup fails, Copilot names the folder so you can remove the old index files manually.
+When you update, Copilot removes its retired index settings and recognized index files. It deletes only files that match Copilot's exact legacy index naming scheme. Other files in your vault and Obsidian configuration folder are left alone. If cleanup fails, Copilot names the folder so you can remove the old index files manually.
 
 ## How Copilot Chat searches
 
@@ -35,7 +35,7 @@ Open **Settings → Copilot → Miyo** and choose one connection:
 - **Local** discovers Miyo on this device. Download and open Miyo, select **Connect**, and register the current vault if prompted. On mobile this option is disabled, because Copilot cannot discover a Miyo server on a phone or tablet.
 - **Remote server** connects using a server address such as `http://miyo-home:8742`. Enter the same Tailscale URL on your computers and select **Connect**. You do not need Miyo installed on the computer running Copilot.
 
-Selecting a connection option or editing the address leaves the current connection running. Select **Connect** to apply the chosen connection. The saved remote address and feature preferences are retained. An incomplete address is not saved as an active endpoint. Existing remote configurations remain selected after an upgrade.
+Selecting a connection option or editing the address leaves the current connection running. Select **Connect** to apply the chosen connection. The saved remote address and feature preferences are retained. An incomplete address is not saved as an active endpoint. Existing remote configurations remain selected after an update.
 
 The badge beside the saved connection option shows **Connected**, **Checking…**, or **Offline**. It stays beside that option while you browse another. When the saved connection is selected, **Check connection** checks it again and **Disconnect** turns it off. Selecting another option or changing the remote address shows **Connect** instead.
 
@@ -77,6 +77,12 @@ Searching several folders at once needs a Miyo version that supports it. An olde
 In chat sources, a result from another folder shows that folder's name, and a result from a chat folder shows **Chat**. These results aren't notes in this vault, so you can't open them from the sources list.
 
 The scope is a retrieval preference, not a security boundary. Keep Miyo's registered folders intentional, especially when you use an unrestricted scope or connect to a shared remote server.
+
+### Search notes with Miyo
+
+Run **Search notes with Miyo** from the command palette and type what the note is about. Miyo finds notes in this vault by meaning, not only by their names, and lists them most relevant first. Press **Enter** to open a note, or **Cmd/Ctrl+Enter** to open it in a new tab. The command appears while Miyo is connected.
+
+Search notes with Miyo is a preview for Supporters. Without Supporter access, the command opens a dialog with **Already a Supporter? Enter your license key** and **See plans**.
 
 ### Relevant Notes
 
@@ -141,7 +147,7 @@ Copilot uses Miyo’s recommendation API for related notes. Older Miyo installat
 - **Relevant Notes has no semantic results:** Read the card for the active note's Miyo state. **No semantic matches yet** means Miyo found no related notes. The other cards distinguish an empty note, indexing work, an indexing error, and a Miyo folder filter. Older Miyo builds use the less specific **This note isn't indexed in Miyo** card. None of these states shows link-only or backlink-only rows.
 - **Copilot Chat Miyo document processing fails:** the agent reports the error and reads the file with its own tools. Check that Miyo is running and connected. With a remote server, check that the file is in the vault; to stop using it, turn off **Miyo document processing**.
 - **Quick Chat Miyo document processing fails:** confirm that the connected Miyo service can access the registered vault and document. When a remote server is configured, troubleshoot the document on that server.
-- **Miyo indexes folders you wanted skipped:** When Copilot first registers a vault, it supplies the current working-folder history and Obsidian ignored paths as initial Miyo exclusions. It does not overwrite an existing registration or later folder edits. Copilot still filters its integrated search results locally; edit the registered folder's server-side include and exclude rules in Miyo.
+- **Miyo indexes folders you wanted skipped:** When Copilot first registers a vault, it supplies the subfolders of its working folders, except `projects/`, and Obsidian ignored paths as initial Miyo exclusions. It does not overwrite an existing registration or later folder edits, and Copilot shows Miyo's results as returned. Exclusions name folder paths, so moving or renaming an excluded folder stops excluding it. Edit the registered folder's include and exclude rules in Miyo.
 - **Mobile:** a remote Miyo server can be configured on mobile, but Copilot Chat and its Skills are desktop features. Use Quick Chat on mobile.
 
 ## Related

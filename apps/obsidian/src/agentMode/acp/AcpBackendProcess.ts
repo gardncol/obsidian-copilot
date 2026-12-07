@@ -23,6 +23,7 @@ import { AcpProcessManager, AcpProcessManagerOptions } from "./AcpProcessManager
 import { VaultClient } from "./VaultClient";
 import {
   AgentReportedError,
+  AuthRequiredError,
   JSONRPC_METHOD_NOT_FOUND,
   MethodUnsupportedError,
 } from "@/agentMode/session/errors";
@@ -55,7 +56,6 @@ import type {
 } from "@/agentMode/session/types";
 import { isCompactCommand } from "@/commands/compactCommand";
 import { ENABLED_MODEL_WAIT_MS } from "@/agentMode/session/enabledModelSelection";
-import { COPILOT_CHAT_PROMPT } from "@/agentMode/session/copilotChatPrompt";
 import { wrapStreamsForDebug } from "./debugTap";
 import { formToQuestionPrompt } from "./elicitation";
 import { deliverSessionUpdatesInWireOrder } from "./sessionUpdateWireOrder";
@@ -99,6 +99,7 @@ function isMethodNotFoundError(err: unknown): boolean {
 
 const COPILOT_CLIENT_NAME = "obsidian-copilot";
 const JSONRPC_INTERNAL_ERROR = -32603;
+const ACP_AUTH_REQUIRED = -32000;
 const MALFORMED_REQUEST_CODES: ReadonlySet<number> = new Set([
   -32700,
   -32600,
@@ -109,9 +110,11 @@ const MALFORMED_REQUEST_CODES: ReadonlySet<number> = new Set([
 // An agent's error reply to a well-formed prompt reports its own provider, model, account or service, which a Copilot bug report cannot fix.
 // https://github.com/logancyang/obsidian-copilot/issues/4483
 function agentReportedOr(err: unknown): unknown {
-  return err instanceof RequestError && !MALFORMED_REQUEST_CODES.has(err.code)
-    ? new AgentReportedError(err.message, { cause: err })
-    : err;
+  if (!(err instanceof RequestError) || MALFORMED_REQUEST_CODES.has(err.code)) return err;
+  // A login the account check accepted can still be rejected mid-chat, and the chat must then offer Sign in.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1029
+  if (err.code === ACP_AUTH_REQUIRED) return new AuthRequiredError(err.message, { cause: err });
+  return new AgentReportedError(err.message, { cause: err });
 }
 
 // The plugin's ACP SDK predates the standard per-session system prompt, so its request types lack the field.
@@ -689,8 +692,10 @@ export class AcpBackendProcess implements BackendProcess {
 
   // The agent's part rides on every session/new, load and resume, so it outlasts compaction after a resume; a backend that cannot take it would run the chat as Copilot under the agent's name.
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/937
-  // A chat without an agent has Copilot's part instead, and the backend may add to each chat's part from the tool servers the chat is given; a chat without an agent whose adapter is too old to take a part goes without.
+  // The backend may add to each chat's part from the tool servers the chat is given; a chat without an agent whose adapter is too old to take a part goes without.
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/986
+  // A chat without an agent gets no part of its own, because telling the model it is Obsidian Copilot made it open replies by announcing so.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1089
   private systemPromptField(
     agent: SessionAgent | undefined,
     servers: ReadonlyArray<AgentMcpServer> | undefined
@@ -701,11 +706,12 @@ export class AcpBackendProcess implements BackendProcess {
       agentPrompt,
       mcpServers: this.hasCapability("mcp/http") ? (servers ?? []) : [],
     });
-    const text = [agentPrompt ?? COPILOT_CHAT_PROMPT, added].filter(Boolean).join("\n\n");
+    const text = [agentPrompt, added].filter(Boolean).join("\n\n");
     if (!this.hasCapability("systemPrompt")) {
       if (!agent) return {};
       throw new Error(`${this.descriptor.displayName} needs an update to run Copilot Teammates.`);
     }
+    if (!text) return {};
     return { systemPrompt: { mode: "append", content: [{ type: "text", text }] } };
   }
 
