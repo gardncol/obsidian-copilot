@@ -78,17 +78,19 @@ In chat sources, a result from another folder shows that folder's name, and a re
 
 The scope is a retrieval preference, not a security boundary. Keep Miyo's registered folders intentional, especially when you use an unrestricted scope or connect to a shared remote server.
 
-### Search notes with Miyo
+### Copilot search
 
-Run **Search notes with Miyo** from the command palette and type what the note is about. Miyo finds notes in this vault by meaning, not only by their names, and lists them most relevant first. Press **Enter** to open a note, or **Cmd/Ctrl+Enter** to open it in a new tab. The command appears while Miyo is connected.
+On desktop, [Copilot search](copilot-search.md) finds chats, actions, projects and available teammates without Miyo.
 
-Search notes with Miyo is a preview for Supporters. Without Supporter access, the command opens a dialog with **Already a Supporter? Enter your license key** and **See plans**.
+#### Searching notes
+
+Desktop search finds notes by file name and keyword. Connect Miyo to search by meaning. With Miyo connected, Plus users can turn on AI boost in search. It sends search text and note excerpts for scoring even if Miyo runs locally. [Learn what gets shared](copilot-search.md#what-gets-shared).
 
 ### Relevant Notes
 
 Hover over a relevant note to read its Markdown preview, with formatted headings, lists, code, and links. The preview hides note properties and scrolls for longer notes.
 
-In Copilot Chat, select the **Relevant Notes** tab, then **Open in separate pane** at the bottom to keep the notes alongside your conversation. This button stays available below the results, including while notes are loading or the list is empty. Closing the separate pane brings the Relevant Notes tab back to chat.
+On the Copilot Chat home, select **Relevant notes**, then **Open in separate pane** to keep suggestions beside your chat. You can still use **Relevant notes** on the home while the pane is open. You can also find **Open Relevant Notes** under **Actions** in Copilot search.
 
 Miyo is the source of Relevant Notes results and similarity percentages; Copilot's legacy local embedding index no longer scores this pane. Copilot keeps Miyo's result order. Direct links and backlinks annotate notes returned by Miyo but never add their own rows. Relevant Notes does not apply Copilot's inclusion or exclusion patterns; the registered folder's Miyo scope determines which notes can appear.
 

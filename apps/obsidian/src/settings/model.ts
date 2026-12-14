@@ -71,6 +71,7 @@ export interface CopilotSettings {
   defaultConversationTag: string;
   autosaveChat: boolean;
   autoAttachActiveNote: boolean;
+  noteSelectionToolbar: boolean;
   customPromptsFolder: string;
   chatNoteContextPath: string;
   chatNoteContextTags: string[];
@@ -148,6 +149,8 @@ export interface CopilotSettings {
     notificationSound: boolean;
     notificationSoundId: NotificationSoundId;
     lastTeammate?: string;
+    lastProject?: string;
+    defaultTeammate?: string;
     firstTeammateBannerDismissed?: boolean;
     skills: {
       folder: string;
@@ -609,6 +612,11 @@ export function sanitizeSettings(settings: CopilotSettings): CopilotSettings {
     sanitizedSettings.autoAttachActiveNote = DEFAULT_SETTINGS.autoAttachActiveNote;
   }
 
+  // Settings saved before this switch existed must keep showing the note selection toolbar. https://github.com/Brevilabs/obsidian-copilot-private/issues/1105
+  if (typeof sanitizedSettings.noteSelectionToolbar !== "boolean") {
+    sanitizedSettings.noteSelectionToolbar = DEFAULT_SETTINGS.noteSelectionToolbar;
+  }
+
   const autoCompactThreshold = Number(settingsToSanitize.autoCompactThreshold);
   if (isNaN(autoCompactThreshold)) {
     sanitizedSettings.autoCompactThreshold = DEFAULT_SETTINGS.autoCompactThreshold;
@@ -857,6 +865,8 @@ function sanitizeAgentMode(raw: unknown): CopilotSettings["agentMode"] {
     notificationSoundId,
     skills,
     ...(typeof r.lastTeammate === "string" ? { lastTeammate: r.lastTeammate } : {}),
+    ...(typeof r.lastProject === "string" ? { lastProject: r.lastProject } : {}),
+    ...(typeof r.defaultTeammate === "string" ? { defaultTeammate: r.defaultTeammate } : {}),
     ...(r.firstTeammateBannerDismissed === true ? { firstTeammateBannerDismissed: true } : {}),
     ...(claudeCli ? { claudeCli } : {}),
     ...(deviceProfiles ? { deviceProfiles } : {}),

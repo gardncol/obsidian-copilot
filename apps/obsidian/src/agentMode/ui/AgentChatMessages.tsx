@@ -40,7 +40,7 @@ import type {
 import type { ChatMessage } from "@/types/message";
 import { logError } from "@/logger";
 import { App } from "obsidian";
-import React, { memo, useCallback, useMemo, useRef } from "react";
+import React, { memo, useCallback, useId, useMemo, useRef } from "react";
 
 const EMPTY_PARTS = Object.freeze([]) as unknown as AgentMessagePart[];
 
@@ -55,6 +55,7 @@ interface AgentChatMessagesProps {
   isLoading: boolean;
   chatStates: ChatStates;
   onContinueFrom?: (messageId: string) => Promise<unknown>;
+  transcriptClassName?: string;
 }
 
 function toChatMessageView(m: AgentChatMessage): ChatMessage {
@@ -231,8 +232,10 @@ const AgentChatMessages = memo(
     isLoading,
     chatStates,
     onContinueFrom,
+    transcriptClassName,
   }: AgentChatMessagesProps) => {
     const { app } = plugin;
+    const actionRailLabelId = useId();
     const visible = useMemo(() => messages.filter((m) => m.isVisible), [messages]);
     const adapted = useMemo(() => visible.map(toChatMessageView), [visible]);
     const isUserMessageAt = useCallback(
@@ -347,6 +350,7 @@ const AgentChatMessages = memo(
           onScroll={onScroll}
           isScrollPaused={isScrollPaused}
           scrollToEnd={scrollToEnd}
+          contentClassName={transcriptClassName}
         >
           {first > 0 ? (
             // The marker must not be the scroll anchor, or the view jumps when earlier turns load above it. https://github.com/logancyang/obsidian-copilot/issues/4248
@@ -400,9 +404,14 @@ const AgentChatMessages = memo(
           {inlinePlanCard}
         </ChatTranscriptViewport>
         {pendingActionId ? (
+          <span id={actionRailLabelId} className="tw-sr-only">
+            Pending actions
+          </span>
+        ) : null}
+        {pendingActionId ? (
           <div
             role="region"
-            aria-label="Pending actions"
+            aria-labelledby={actionRailLabelId}
             data-testid="agent-action-rail"
             // max-h + overflow-y: a verbose question can exceed a short chat pane, and its
             // resolution controls must stay reachable.

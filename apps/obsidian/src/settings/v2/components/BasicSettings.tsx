@@ -24,6 +24,7 @@ import { QuickChatPanel } from "@/settings/v2/components/QuickChatPanel";
 import { DesktopOnlySettingsPanel } from "@/settings/v2/components/DesktopOnlySettingsPanel";
 import { CopilotFolderChangeNotice } from "@/settings/v2/components/CopilotFolderChangeNotice";
 import { LegacyChatPromptsNotice } from "@/settings/v2/components/LegacyChatPromptsNotice";
+import { NoteSelectionToolbarSetting } from "@/settings/v2/components/NoteSelectionToolbarSetting";
 import { PlusSettings } from "@/settings/v2/components/PlusSettings";
 import { VaultInstructionsSetting } from "@/settings/v2/components/VaultInstructionsSetting";
 import { formatDateTime } from "@/utils";
@@ -244,6 +245,11 @@ export const BasicSettings: React.FC = () => {
           onCheckedChange={(checked) => updateSetting("autoAttachActiveNote", checked)}
         />
 
+        <NoteSelectionToolbarSetting
+          checked={settings.noteSelectionToolbar}
+          onCheckedChange={(checked) => updateSetting("noteSelectionToolbar", checked)}
+        />
+
         <SettingItem
           type="custom"
           title="Copilot folder location"
@@ -264,11 +270,7 @@ export const BasicSettings: React.FC = () => {
               className="tw-w-full sm:tw-w-[160px]"
               label="Copilot folder"
             />
-            <Button
-              variant="secondary"
-              onClick={applyFolderChange}
-              aria-label="Apply Copilot folder"
-            >
+            <Button variant="secondary" onClick={applyFolderChange}>
               Apply
             </Button>
             <Button
@@ -276,7 +278,6 @@ export const BasicSettings: React.FC = () => {
               size="icon"
               onClick={() => revealFolderInExplorer(app, settings.copilotFolder)}
               aria-label="Open Copilot folder"
-              title="Open Copilot folder"
             >
               <Folder className="tw-size-4" />
             </Button>

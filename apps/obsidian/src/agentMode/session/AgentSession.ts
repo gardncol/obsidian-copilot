@@ -256,6 +256,7 @@ export class AgentSession implements ChatStateHost, ChatView {
   readonly cwd: string | null;
   private readonly getProjectContextBlockFn: (() => string) | null;
   private firstPromptSent = false;
+  private promptFallbackTitle?: string;
   private lastSentWebTabBlock: string | null = null;
   private readonly getDescriptor: (() => BackendDescriptor | undefined) | null;
   private readonly getDisplayName: ((backendId: BackendId) => string) | null;
@@ -633,6 +634,10 @@ export class AgentSession implements ChatStateHost, ChatView {
     return "idle";
   }
 
+  getLastTurnError(): string | null {
+    return this.turns.getLastTurnError();
+  }
+
   getNeedsAttention(): boolean {
     return this.needsAttention;
   }
@@ -697,8 +702,8 @@ export class AgentSession implements ChatStateHost, ChatView {
     else this.applyAgentLabel(label);
   }
 
-  private backendSummarizesTitle(): boolean {
-    return this.getDescriptor?.()?.summarizesSessionTitle ?? true;
+  private backendListsSummarizedTitles(): boolean {
+    return this.getDescriptor?.()?.listsSummarizedSessionTitles ?? true;
   }
 
   private applyAgentLabel(label: string | null | undefined): void {
@@ -797,7 +802,7 @@ export class AgentSession implements ChatStateHost, ChatView {
     this.notifyPromptSent();
     this.turns.openReply();
 
-    if (this.label === null && !this.backendSummarizesTitle()) {
+    if (this.label === null && !this.backendListsSummarizedTitles()) {
       this.applyAgentLabel(deriveChatTitleFromMessages(this.store.getDisplayMessages()));
     }
 
@@ -975,6 +980,11 @@ export class AgentSession implements ChatStateHost, ChatView {
         projectContextUpdatesBlock
       );
 
+      // A delayed fallback still belongs to the first text prompt, even during a later reply. https://github.com/Brevilabs/obsidian-copilot-private/issues/714
+      if (!sendsCompact) {
+        this.promptFallbackTitle ??= this.getDescriptor?.()?.promptFallbackTitle?.(promptBlocks);
+      }
+
       // The agent answers without the oldest saved messages, so the user learns why it may not know them.
       // https://github.com/Brevilabs/obsidian-copilot-private/issues/908
       if (savedHistory?.truncated) {
@@ -1056,6 +1066,10 @@ export class AgentSession implements ChatStateHost, ChatView {
 
   isReplyRunning(): boolean {
     return this.turns.isMainTurnRunning();
+  }
+
+  whenReplyClosed(): Promise<void> {
+    return this.turns.whenReplyClosed();
   }
 
   async releaseBackendSession(): Promise<void> {
@@ -1336,9 +1350,13 @@ export class AgentSession implements ChatStateHost, ChatView {
 
     if (update.sessionUpdate === "session_info_update") {
       // An update that omits `title` (opencode's compaction and retry markers) leaves the title alone; only an explicit null clears it. https://github.com/Brevilabs/obsidian-copilot-private/issues/632
-      if (update.title !== undefined && this.backendSummarizesTitle()) {
-        this.applyAgentLabel(update.title);
-      }
+      if (update.title === undefined || this.historyReplay.isOpen()) return;
+      // Codex can finish naming a chat before it finishes replying. Only its prompt echo is a stand-in. https://github.com/Brevilabs/obsidian-copilot-private/issues/714
+      const ignoreTitle =
+        this.promptFallbackTitle !== undefined
+          ? update.title === this.promptFallbackTitle
+          : this.turns.isTurnOpen();
+      if (!ignoreTitle) this.applyAgentLabel(update.title);
       return;
     }
     if (update.sessionUpdate === "state_changed") {
@@ -1847,7 +1865,7 @@ export class AgentSession implements ChatStateHost, ChatView {
 
   private async pollSessionTitle(): Promise<void> {
     if (this.labelSource === "user") return;
-    if (!this.backendSummarizesTitle()) return;
+    if (!this.backendListsSummarizedTitles()) return;
     try {
       const resp = await this.backend.listSessions(this.cwd ? { cwd: this.cwd } : {});
       const entry = resp.sessions.find((s) => s.sessionId === this.backendSessionId);

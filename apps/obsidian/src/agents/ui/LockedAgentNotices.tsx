@@ -29,7 +29,7 @@ export function LockedProfileBanner({
 }: LockedProfileBannerProps): React.ReactElement {
   return (
     <div className={BANNER_CLASS}>
-      <span className="tw-min-w-0 tw-flex-1">{`${name} can't chat without a valid Supporter license.`}</span>
+      <span className="tw-min-w-0 tw-flex-1">{`${name} can't chat without a valid Plus license.`}</span>
       <button
         type="button"
         onClick={(event) => onUnlock(event.currentTarget.win)}
@@ -96,7 +96,7 @@ export function LockedAgentChat({
         <span>
           {setup
             ? `You can read this chat, but ${name} can't reply. ${setup.reason}`
-            : `You can read this chat, but ${name} can't reply without a valid Supporter license.`}
+            : `You can read this chat, but ${name} can't reply without a valid Plus license.`}
         </span>
       </div>
       <div className="tw-flex tw-flex-wrap tw-justify-end tw-gap-2">
@@ -114,20 +114,5 @@ export function LockedAgentChat({
         )}
       </div>
     </div>
-  );
-}
-
-export function LockedHomeNote({ onUnlock }: LockedProfile): React.ReactElement {
-  return (
-    <>
-      Your teammates need a valid Supporter license to chat.{" "}
-      <button
-        type="button"
-        onClick={(event) => onUnlock(event.currentTarget.win)}
-        className="clickable-icon tw-inline-flex tw-h-auto tw-gap-1 tw-bg-transparent tw-p-0 tw-align-baseline tw-text-ui-small tw-text-accent tw-shadow-none"
-      >
-        Enter license key
-      </button>
-    </>
   );
 }

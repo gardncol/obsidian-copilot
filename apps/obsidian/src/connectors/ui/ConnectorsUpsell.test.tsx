@@ -2,6 +2,7 @@ import { CONNECTOR_CATALOG } from "@/connectors/catalog";
 import { ConnectorsUpsell } from "@/connectors/ui/ConnectorsUpsell";
 import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
+import { labelledName } from "@/connectors/ui/testing/labelledName";
 
 function renderUpsell() {
   const onEnterLicenseKey = jest.fn();
@@ -11,18 +12,16 @@ function renderUpsell() {
 }
 
 function serviceNames(): string[] {
-  return screen
-    .getAllByRole("listitem", { name: /./ })
-    .map((item) => item.getAttribute("aria-label") ?? "");
+  return screen.getAllByRole("listitem", { name: /./ }).map(labelledName);
 }
 
 describe("ConnectorsUpsell", () => {
   describe("ConnectorsUpsell()", () => {
-    it("explains that connectors are a Supporter preview and what they give every agent", () => {
+    it("explains that connectors are only available for Plus users and what they give every agent", () => {
       renderUpsell();
 
       expect(
-        screen.getByRole("heading", { name: "PREVIEW Connectors is a preview for Supporters" })
+        screen.getByRole("heading", { name: "Connectors is only available for Plus users" })
       ).toBeTruthy();
       expect(screen.getByText("Works with Claude, Codex and OpenCode.")).toBeTruthy();
       expect(
@@ -34,7 +33,7 @@ describe("ConnectorsUpsell", () => {
       const { onEnterLicenseKey, onSeePlans } = renderUpsell();
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Already a Supporter? Enter your license key" })
+        screen.getByRole("button", { name: "Already have Plus? Enter your license key" })
       );
       fireEvent.click(screen.getByRole("button", { name: "See plans" }));
 

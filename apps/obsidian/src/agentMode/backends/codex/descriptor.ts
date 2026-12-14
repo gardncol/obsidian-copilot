@@ -37,9 +37,10 @@ import { CODEX_BINARY_NAME } from "./cliSetup";
 import { buildCodexModeMapping, buildCodexModeState } from "./codexModeMapping";
 import { isSupportedCodexAcpPath, inspectCodexAcpPackage, CODEX_MIN_VERSION } from "./codexVersion";
 import { classifyBinaryInstall } from "@/agentMode/backends/shared/binaryCompatibility";
-import { urlDestination } from "@/modelManagement";
+import { newestModelPerFamily, urlDestination } from "@/modelManagement";
 import type { Destination } from "@/types/destination";
 
+const MAX_SESSION_TITLE_LENGTH = 256;
 const codexBinaryManager = new CodexBinaryManager();
 
 export function getCodexBinaryManager(): CodexBinaryManager {
@@ -100,11 +101,26 @@ export const CodexBackendDescriptor: BackendDescriptor = {
   restartOnManagedSkillsChange: false,
   restartOnProviderConfigChange: false,
   restartOnSystemPromptChange: true,
-  summarizesSessionTitle: false,
+  listsSummarizedSessionTitles: false,
+
+  // codex-acp sends its normalized first prompt as an unmarked title if generation fails. https://github.com/Brevilabs/obsidian-copilot-private/issues/714
+  promptFallbackTitle(prompt) {
+    const text = prompt
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text.length <= MAX_SESSION_TITLE_LENGTH) return text || undefined;
+    const prefix = text.slice(0, MAX_SESSION_TITLE_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "");
+    return prefix.trimEnd() + "…";
+  },
+
   // Codex ends its turn on revise_plan without acting on the deny message.
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/41
   planFeedbackDelivery: "next_turn",
   wire: codexWire,
+  initialEnabledModels: newestModelPerFamily,
   showModelDescriptions: true,
 
   getEnabledModelEntries(settings: CopilotSettings): EnabledModelEntry[] {

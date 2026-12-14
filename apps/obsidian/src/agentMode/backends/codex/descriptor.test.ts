@@ -105,6 +105,33 @@ describe("descriptor", () => {
   });
 
   describe("CodexBackendDescriptor", () => {
+    describe("promptFallbackTitle()", () => {
+      it("matches the Codex fallback across text blocks, ignoring images and whitespace (https://github.com/Brevilabs/obsidian-copilot-private/issues/714)", () => {
+        expect(
+          CodexBackendDescriptor.promptFallbackTitle?.([
+            { type: "text", text: "  Review\n  this " },
+            { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+            { type: "text", text: "diagram" },
+          ])
+        ).toBe("Review this diagram");
+      });
+
+      it("leaves a textless message without a fallback so the first text prompt can supply it (https://github.com/Brevilabs/obsidian-copilot-private/issues/714)", () => {
+        expect(
+          CodexBackendDescriptor.promptFallbackTitle?.([{ type: "text", text: " " }])
+        ).toBeUndefined();
+      });
+
+      it("matches the 256-character Codex cutoff without splitting an emoji (https://github.com/Brevilabs/obsidian-copilot-private/issues/714)", () => {
+        const prefix = "a".repeat(253);
+        const text = prefix + " 🌱";
+        expect(CodexBackendDescriptor.promptFallbackTitle?.([{ type: "text", text }])).toBe(text);
+        expect(
+          CodexBackendDescriptor.promptFallbackTitle?.([{ type: "text", text: text + "!" }])
+        ).toBe(prefix + "…");
+      });
+    });
+
     describe("wire", () => {
       it.each([
         ["gpt-5.6-sol[low]", "gpt-5.6-sol", "low"],
@@ -293,6 +320,20 @@ describe("descriptor", () => {
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/379 exposes the configured Codex browser sign-in capability", () => {
       expect(CodexBackendDescriptor.auth).toBe(codexAuth);
     });
+    describe("initialEnabledModels()", () => {
+      it("turns on only the newest model of each Codex model line", () => {
+        const models = [
+          { baseModelId: "gpt-6.2-astra", name: "GPT-6.2-Astra" },
+          { baseModelId: "gpt-6-astra", name: "GPT-6-Astra" },
+          { baseModelId: "gpt-6-luna", name: "GPT-6-Luna" },
+        ];
+        expect(CodexBackendDescriptor.initialEnabledModels(models)).toEqual([
+          "gpt-6.2-astra",
+          "gpt-6-luna",
+        ]);
+      });
+    });
+
     describe("normalizeModelName()", () => {
       it("upper-cases the GPT prefix of a model name", () => {
         expect(CodexBackendDescriptor.normalizeModelName!("gpt-5.5")).toBe("GPT-5.5");

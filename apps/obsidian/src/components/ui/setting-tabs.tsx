@@ -33,7 +33,6 @@ export const TabItem: React.FC<TabItemProps> = ({ tab, isSelected, onClick, vari
       id={`tab-${tab.id}`}
       aria-controls={`tabpanel-${tab.id}`}
       aria-selected={isSelected}
-      aria-label={tab.warningLabel ? `${tab.label}: ${tab.warningLabel}` : tab.label}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => {
@@ -54,14 +53,13 @@ export const TabItem: React.FC<TabItemProps> = ({ tab, isSelected, onClick, vari
         "tw-border tw-border-solid tw-border-border",
         variant === "page" ? "tw-rounded-b-[2px] tw-rounded-t-sm" : "tw-rounded-md",
         "tw-bg-primary",
-        "tw-transition-all tw-duration-300 tw-ease-in-out",
+        "tw-transition-colors tw-duration-300 tw-ease-in-out",
         "hover:tw-border-interactive-accent",
         "focus-visible:tw-outline-none focus-visible:tw-ring-1 focus-visible:tw-ring-ring",
         isSelected && [
           "!tw-bg-interactive-accent",
           "tw-text-on-accent",
           "!tw-max-w-full",
-          "tw-transition-all tw-duration-300 tw-ease-in-out",
           "tw-delay-100",
         ],
         isSelected && variant === "inline" && "!tw-border-interactive-accent",
@@ -85,28 +83,30 @@ export const TabItem: React.FC<TabItemProps> = ({ tab, isSelected, onClick, vari
         className={cn(
           "tw-text-sm",
           "tw-font-medium",
-          "tw-transition-all tw-duration-200 tw-ease-in-out",
           "tw-overflow-hidden tw-whitespace-nowrap",
           "tw-max-w-[100px] tw-translate-x-0 tw-opacity-100"
         )}
       >
         {tab.label}
+        <WarningText tab={tab} />
       </span>
       {/* https://github.com/Brevilabs/obsidian-copilot-private/issues/166 The Skills panel is unmounted while inactive, so the tab carries the marker. */}
       {tab.warningLabel && (
-        <WarningDot tab={tab} className="tw-pointer-events-none tw-absolute tw-right-1 tw-top-1" />
+        <WarningDot className="tw-pointer-events-none tw-absolute tw-right-1 tw-top-1" />
       )}
     </div>
   );
 };
 
-const WarningDot: React.FC<{ tab: TabItem; className?: string }> = ({ tab, className }) => (
+const WarningDot: React.FC<{ className?: string }> = ({ className }) => (
   <span
     aria-hidden="true"
-    title={tab.warningLabel}
     className={cn("tw-size-1.5 tw-shrink-0 tw-rounded-full tw-bg-warning", className)}
   />
 );
+
+const WarningText: React.FC<{ tab: TabItem }> = ({ tab }) =>
+  tab.warningLabel ? <span className="tw-sr-only">: {tab.warningLabel}</span> : null;
 
 interface StripMeasurements {
   available: number;
@@ -155,8 +155,9 @@ export function SettingTabStrip<Id extends string>({
 
     measure();
 
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
+    const StripResizeObserver = strip.doc.defaultView?.ResizeObserver;
+    if (!StripResizeObserver) return;
+    const ro = new StripResizeObserver(measure);
     ro.observe(strip);
     tabRefs.current.forEach((el) => ro.observe(el));
     if (overflowRef.current) ro.observe(overflowRef.current);
@@ -235,22 +236,18 @@ function TabOverflowMenu<Id extends string>({
         >
           <MoreHorizontal className="tw-size-4" />
           {flaggedTab && (
-            <WarningDot
-              tab={flaggedTab}
-              className="tw-pointer-events-none tw-absolute tw-right-1 tw-top-1"
-            />
+            <WarningDot className="tw-pointer-events-none tw-absolute tw-right-1 tw-top-1" />
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {tabs.map((tab) => (
-          <DropdownMenuItem
-            key={tab.id}
-            aria-label={tab.warningLabel ? `${tab.label}: ${tab.warningLabel}` : tab.label}
-            onSelect={() => onSelect(tab.id)}
-          >
-            <span className="tw-min-w-0 tw-flex-1 tw-truncate">{tab.label}</span>
-            {tab.warningLabel && <WarningDot tab={tab} />}
+          <DropdownMenuItem key={tab.id} onSelect={() => onSelect(tab.id)}>
+            <span className="tw-min-w-0 tw-flex-1 tw-truncate">
+              {tab.label}
+              <WarningText tab={tab} />
+            </span>
+            {tab.warningLabel && <WarningDot />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

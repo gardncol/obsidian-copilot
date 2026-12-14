@@ -1,7 +1,7 @@
 import { AgentStatusCard } from "@/agentMode/ui/AgentStatusCard";
 import { useBackendAuthState } from "@/agentMode/session/useBackendAuthState";
 import { AgentChatControls } from "@/agentMode/ui/AgentChatControls";
-import { AgentHome } from "@/agentMode/ui/AgentHome";
+import { CopilotHome, type CopilotHomeFeatures } from "@/agentMode/ui/home/CopilotHome";
 import { AgentModeStatus } from "@/agentMode/ui/AgentModeStatus";
 import { AgentSelectPanel } from "@/agentMode/ui/AgentSelectPanel";
 import { AgentSelectPane } from "@/agentMode/ui/AgentSelectPane";
@@ -20,6 +20,7 @@ interface Props {
   plugin: CopilotPlugin;
   customAgents: CustomAgentStore | undefined;
   hiddenAgentChats: HiddenAgentChats | undefined;
+  homeFeatures: CopilotHomeFeatures;
   onSaveChat: (saveAsNote: () => Promise<void>) => void;
   updateUserMessageHistory: (newMessage: string) => void;
 }
@@ -28,6 +29,7 @@ export const AgentModeChat: React.FC<Props> = ({
   plugin,
   customAgents,
   hiddenAgentChats,
+  homeFeatures,
   onSaveChat,
   updateUserMessageHistory,
 }) => {
@@ -79,7 +81,7 @@ export const AgentModeChat: React.FC<Props> = ({
   const backend = manager.getActiveChatUIState();
   if (activeSession && backend) {
     return (
-      <AgentHome
+      <CopilotHome
         backend={backend}
         sessionId={activeSession.internalId}
         chatInputId={activeSession.chatInputId}
@@ -89,6 +91,7 @@ export const AgentModeChat: React.FC<Props> = ({
         hiddenAgentChats={hiddenAgentChats}
         onSaveChat={onSaveChat}
         updateUserMessageHistory={updateUserMessageHistory}
+        features={homeFeatures}
       />
     );
   }

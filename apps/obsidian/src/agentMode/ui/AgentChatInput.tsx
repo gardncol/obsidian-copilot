@@ -24,7 +24,7 @@ import { useMentionableAgents } from "@/agents/ui/chatAgents";
 import { logError, logWarn } from "@/logger";
 import { buildWebTabsWithActiveSnapshot } from "@/services/webViewerService/activeWebTabSnapshot";
 import {
-  isChatSelectedTextContext,
+  isQuoteContext,
   isNoteSelectedTextContext,
   type MessageContext,
   type SelectedTextContext,
@@ -37,6 +37,7 @@ import { mergeWebTabContexts } from "@/utils/urlNormalization";
 import { App, Notice, TFile } from "obsidian";
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
+import { cn } from "@/lib/utils";
 import { safeAsyncHandler } from "@/utils/safeAsyncHandler";
 
 interface AgentChatInputProps {
@@ -59,6 +60,7 @@ interface AgentChatInputProps {
   hasChatMovedFrom: (backend: AgentChatBackend) => boolean;
   placeholder?: string;
   onSelectedTextClick?: (id: string, badge: HTMLElement) => void;
+  className?: string;
 }
 
 const dedupeBy = <T,>(items: Iterable<T>, key: (item: T) => string): T[] => {
@@ -172,6 +174,7 @@ export const AgentChatInput = memo(function AgentChatInput({
   hasChatMovedFrom,
   placeholder = "Ask anything • @ to add context • / for commands",
   onSelectedTextClick,
+  className,
 }: AgentChatInputProps) {
   const eventTarget = useContext(EventTargetContext);
   const mentionableAgents = useMentionableAgents();
@@ -261,9 +264,7 @@ export const AgentChatInput = memo(function AgentChatInput({
       }
       // A comment is the user's own writing, so unlike a selection it comes back with its message.
       // https://github.com/Brevilabs/obsidian-copilot-private/issues/1045
-      const restoredQuotes = (restored.context?.selectedTextContexts ?? []).filter(
-        isChatSelectedTextContext
-      );
+      const restoredQuotes = (restored.context?.selectedTextContexts ?? []).filter(isQuoteContext);
       if (restoredQuotes.length > 0) setQuotes((previous) => [...restoredQuotes, ...previous]);
       const images = (restored.promptContent ?? [])
         .map(imageBlockToFile)
@@ -529,7 +530,10 @@ export const AgentChatInput = memo(function AgentChatInput({
     <>
       <div
         className={
-          hasPendingPlanPermission || disabled ? "tw-pointer-events-none tw-opacity-50" : undefined
+          cn(
+            className,
+            (hasPendingPlanPermission || disabled) && "tw-pointer-events-none tw-opacity-50"
+          ) || undefined
         }
         aria-disabled={hasPendingPlanPermission || disabled || undefined}
       >

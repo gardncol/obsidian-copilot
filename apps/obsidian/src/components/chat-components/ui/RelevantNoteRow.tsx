@@ -8,70 +8,26 @@ import { type RelevantNoteEntry } from "@/miyo/findRelevantNotes";
 import { parentDir } from "@/utils/pathUtils";
 import { ArrowRight, FileInput, FileOutput, FileText, PlusCircle } from "lucide-react";
 import { TFile } from "obsidian";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
-function meterWidth(score: number): string {
-  return `${Math.max(0, Math.min(100, score * 100))}%`;
-}
-
-function meterColor(score: number): string {
-  const pct = score * 100;
-  const k = Math.max(0, Math.min(1, (pct - 30) / 45));
-  return `color-mix(in srgb, var(--interactive-accent) ${Math.round(40 + 60 * k)}%, var(--text-faint))`;
-}
-
-function RelevanceMeter({
-  score,
-  animated,
-  className,
-}: {
-  score: number;
-  animated: boolean;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "tw-h-[3px] tw-w-full tw-overflow-hidden tw-rounded-full tw-bg-modifier-hover",
-        className
-      )}
-    >
-      <div
-        className={cn(
-          "copilot-relevance-meter-fill tw-h-full tw-rounded-full",
-          animated && "tw-transition-[width,background-color] tw-duration-500 tw-ease-out"
-        )}
-        style={
-          {
-            "--relevance-meter-fill": meterWidth(score),
-            "--relevance-meter-color": meterColor(score),
-          } as React.CSSProperties
-        }
-      />
-    </div>
-  );
-}
+const HOVER_PREVIEW_OPEN_DELAY_MS = 400;
 
 function LinkBadge({ icon, label }: { icon: React.ReactNode; label: string }) {
   return (
-    <span
-      title={label}
-      className="tw-flex tw-items-center tw-justify-center tw-rounded-sm tw-bg-modifier-hover tw-p-1 tw-text-faint"
-    >
+    <span className="tw-flex tw-items-center tw-justify-center tw-rounded-sm tw-bg-modifier-hover tw-p-1 tw-text-faint">
       {icon}
+      <span className="tw-sr-only">{label}</span>
     </span>
   );
 }
 
 function RelevantNoteHoverCard({
   note,
-  animated,
   onAddToChat,
   onNavigateToNote,
   children,
 }: {
   note: RelevantNoteEntry;
-  animated: boolean;
   onAddToChat: () => void;
   onNavigateToNote: () => void;
   children: React.ReactNode;
@@ -79,7 +35,28 @@ function RelevantNoteHoverCard({
   const app = useApp();
   const [open, setOpen] = useState(false);
   const [fileContent, setFileContent] = useState<string | null>(null);
+  const openTimer = useRef<number | null>(null);
   const similarity = note.metadata.score;
+
+  const cancelOpen = () => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+    openTimer.current = null;
+  };
+  const openSoon = () => {
+    cancelOpen();
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      setOpen(true);
+    }, HOVER_PREVIEW_OPEN_DELAY_MS);
+  };
+  const keepOpen = () => {
+    cancelOpen();
+    setOpen(true);
+  };
+  const close = () => {
+    cancelOpen();
+    setOpen(false);
+  };
 
   const loadContent = useCallback(async () => {
     if (fileContent) return;
@@ -108,7 +85,7 @@ function RelevantNoteHoverCard({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <div onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+        <div onMouseEnter={openSoon} onMouseLeave={close}>
           {children}
         </div>
       </PopoverAnchor>
@@ -116,8 +93,8 @@ function RelevantNoteHoverCard({
         side="left"
         align="start"
         sideOffset={0}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
+        onMouseEnter={keepOpen}
+        onMouseLeave={close}
         onOpenAutoFocus={(e) => e.preventDefault()}
         className="tw-flex tw-w-fit tw-min-w-72 tw-max-w-96 tw-flex-col tw-gap-3 tw-overflow-hidden tw-p-3"
       >
@@ -139,7 +116,6 @@ function RelevantNoteHoverCard({
 
         <div className="tw-flex tw-items-center tw-gap-2">
           <span className="tw-shrink-0 tw-text-xs tw-text-faint">Similarity</span>
-          <RelevanceMeter score={similarity} animated={animated} className="tw-h-1 tw-flex-1" />
           <span className="tw-shrink-0 tw-text-xs tw-font-medium tw-tabular-nums tw-text-normal">
             {(similarity * 100).toFixed(1)}%
           </span>
@@ -213,7 +189,6 @@ export function RelevantNoteRow({
   return (
     <RelevantNoteHoverCard
       note={note}
-      animated={animated}
       onAddToChat={onAddToChat}
       onNavigateToNote={onNavigateToNote}
     >
@@ -266,7 +241,7 @@ export function RelevantNoteRow({
             <Button
               variant="ghost2"
               size="icon"
-              title="Add to chat"
+              aria-label="Add to chat"
               className="tw-size-6 tw-p-0"
               onClick={(e) => {
                 e.stopPropagation();
@@ -278,7 +253,7 @@ export function RelevantNoteRow({
             <Button
               variant="ghost2"
               size="icon"
-              title="Open note"
+              aria-label="Open note"
               className="tw-size-6 tw-p-0"
               onClick={(e) => {
                 e.stopPropagation();
@@ -291,8 +266,6 @@ export function RelevantNoteRow({
         </div>
 
         <div className="tw-truncate tw-text-xs tw-text-muted">{parentDir(note.note.path)}</div>
-
-        <RelevanceMeter score={similarity} animated={animated} className="tw-mt-1.5" />
       </div>
     </RelevantNoteHoverCard>
   );

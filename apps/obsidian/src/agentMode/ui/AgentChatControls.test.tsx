@@ -18,21 +18,14 @@ function renderSessionControls(
   return render(
     <AppContext.Provider value={new App()}>
       <TooltipProvider>
-        <AgentChatControls
-          onNewChat={() => {}}
-          chatHistoryItems={[]}
-          onLoadChat={async () => {}}
-          onUpdateChatTitle={async () => {}}
-          onDeleteChat={async () => {}}
-          {...props}
-        />
+        <AgentChatControls onShutDownChat={() => {}} {...props} />
       </TooltipProvider>
     </AppContext.Provider>
   );
 }
 
 function openMoreActions(): HTMLElement {
-  fireEvent.pointerDown(screen.getByTitle("More actions"), { button: 0, ctrlKey: false });
+  fireEvent.pointerDown(screen.getByLabelText("More actions"), { button: 0, ctrlKey: false });
   return screen.getByRole("menu");
 }
 
@@ -58,26 +51,28 @@ describe("AgentChatControls", () => {
           <AgentChatControls />
         </TooltipProvider>
       );
-      expect(screen.queryByTitle("More actions")).toBeNull();
+      expect(screen.queryByLabelText("More actions")).toBeNull();
     });
 
-    it("keeps the bar to the usage meter, New chat, Save chat as note, Chat history, and More actions", () => {
+    it("keeps the bar to the usage meter, Save chat as note and More actions", () => {
       mockUseSettingsValue.mockReturnValue({ autosaveChat: false });
       renderSessionControls({
-        usageMeter: <span title="Context usage" />,
+        usageMeter: <span aria-label="Context usage" />,
         onSaveAsNote: () => {},
       });
 
-      const titles = Array.from(document.querySelectorAll("[title]")).map((el) =>
-        el.getAttribute("title")
+      const labels = Array.from(document.querySelectorAll("[aria-label]")).map((el) =>
+        el.getAttribute("aria-label")
       );
-      expect(titles).toEqual([
-        "Context usage",
-        "New chat",
-        "Save chat as note",
-        "Chat history",
-        "More actions",
-      ]);
+      expect(labels).toEqual(["Context usage", "Save chat as note", "More actions"]);
+    });
+
+    it("adds the class names it is given to the bar, so the Copilot home can inset its right end as its design does (https://github.com/Brevilabs/obsidian-copilot-private/issues/1137)", () => {
+      const { container } = renderSessionControls({ className: "tw-pr-2" });
+
+      const bar = container.firstElementChild as HTMLElement;
+      expect(bar.classList).toContain("tw-p-1");
+      expect(bar.classList).toContain("tw-pr-2");
     });
 
     it("shows the running-tasks count alone at the start of the bar (https://github.com/Brevilabs/obsidian-copilot-private/issues/749)", () => {
@@ -112,6 +107,32 @@ describe("AgentChatControls", () => {
       fireEvent.click(within(openMoreActions()).getByRole("menuitem", { name: "Copy chat link" }));
 
       expect(onCopyChatLink).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Rename, Archive chat and Shut down in More actions when New chat moves to the top bar (https://github.com/Brevilabs/obsidian-copilot-private/issues/1154)", () => {
+      const onRenameChat = jest.fn();
+      const onShutDownChat = jest.fn();
+      renderSessionControls({
+        onOpenChatNote: () => {},
+        onCopyChatLink: () => {},
+        onSetChatArchived: async () => {},
+        onRenameChat,
+        onShutDownChat,
+      });
+
+      const menu = openMoreActions();
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent)
+      ).toEqual(["Rename", "Open chat note", "Copy chat link", "Archive chat", "Shut down"]);
+      expect(within(menu).getByRole("separator").nextElementSibling?.textContent).toBe(
+        "Archive chat"
+      );
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+      expect(onRenameChat).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(openMoreActions()).getByRole("menuitem", { name: "Shut down" }));
+      expect(onShutDownChat).toHaveBeenCalledTimes(1);
     });
 
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/968 archives the open chat from the More actions menu", () => {
@@ -193,12 +214,12 @@ describe("AgentChatControls", () => {
       const onSaveAsNote = jest.fn();
       mockUseSettingsValue.mockReturnValue({ autosaveChat: true });
       const { unmount } = renderSessionControls({ onSaveAsNote });
-      expect(screen.queryByTitle("Save chat as note")).toBeNull();
+      expect(screen.queryByLabelText("Save chat as note")).toBeNull();
       unmount();
 
       mockUseSettingsValue.mockReturnValue({ autosaveChat: false });
       renderSessionControls({ onSaveAsNote });
-      fireEvent.click(screen.getByTitle("Save chat as note"));
+      fireEvent.click(screen.getByLabelText("Save chat as note"));
 
       expect(onSaveAsNote).toHaveBeenCalledTimes(1);
     });

@@ -5,6 +5,7 @@ import type { AgentSessionManager } from "@/agentMode/session/AgentSessionManage
 import type { InstallState } from "@/agentMode/session/types";
 import type { HiddenAgentChats } from "@/agents/agentMode/hiddenAgentChats";
 import type { CustomAgentStore } from "@/agents/CustomAgentStore";
+import type { CopilotHomeFeatures } from "@/agentMode/ui/home/CopilotHome";
 import type CopilotPlugin from "@/main";
 import { render, screen, waitFor } from "@testing-library/react";
 import React from "react";
@@ -34,9 +35,10 @@ jest.mock("@/agentMode/ui/useBackendDescriptor", () => ({
 }));
 /* eslint-enable @eslint-react/hooks-extra/no-unnecessary-use-prefix */
 
-const mockAgentHome = jest.fn((_props: object) => <div data-testid="agent-home" />);
-jest.mock("@/agentMode/ui/AgentHome", () => ({
-  AgentHome: (props: object) => mockAgentHome(props),
+const HOME_FEATURES = {} as CopilotHomeFeatures;
+const mockCopilotHome = jest.fn((_props: object) => <div data-testid="copilot-home" />);
+jest.mock("@/agentMode/ui/home/CopilotHome", () => ({
+  CopilotHome: (props: object) => mockCopilotHome(props),
 }));
 jest.mock("@/agentMode/ui/AgentModeStatus", () => ({
   AgentModeStatus: () => <div data-testid="status-card" />,
@@ -81,17 +83,34 @@ function makeManager({
   return { manager, getOrCreateActiveSession };
 }
 
+function pluginFor(manager: AgentSessionManager): CopilotPlugin {
+  return { app: {}, agentSessionManager: manager } as unknown as CopilotPlugin;
+}
+
 function renderChat(manager: AgentSessionManager) {
-  const plugin = { app: {}, agentSessionManager: manager } as unknown as CopilotPlugin;
   return render(
     <AgentModeChat
-      plugin={plugin}
+      plugin={pluginFor(manager)}
       customAgents={undefined}
       hiddenAgentChats={undefined}
+      homeFeatures={HOME_FEATURES}
       onSaveChat={() => {}}
       updateUserMessageHistory={() => {}}
     />
   );
+}
+
+function renderOpenChat() {
+  const active = { internalId: "s-1", chatInputId: "chat-1" } as AgentSession;
+  const { manager } = makeManager({
+    activeProjectId: GLOBAL_SCOPE,
+    scopeSessions: [active],
+    poolSessions: [active],
+  });
+  (manager.getActiveSession as jest.Mock).mockReturnValue(active);
+  (manager.getActiveChatUIState as jest.Mock).mockReturnValue({});
+  renderChat(manager);
+  return manager;
 }
 
 function renderFallback(installState: InstallState, lastError: string | null, starting = false) {
@@ -135,9 +154,10 @@ describe("AgentModeChat", () => {
       (manager.isPreloadReady as jest.Mock).mockReturnValue(true);
       rerender(
         <AgentModeChat
-          plugin={{ app: {}, agentSessionManager: manager } as unknown as CopilotPlugin}
+          plugin={pluginFor(manager)}
           customAgents={undefined}
           hiddenAgentChats={undefined}
+          homeFeatures={HOME_FEATURES}
           onSaveChat={() => {}}
           updateUserMessageHistory={() => {}}
         />
@@ -199,7 +219,7 @@ describe("AgentModeChat", () => {
       expect(getOrCreateActiveSession).not.toHaveBeenCalled();
     });
 
-    it("hands the open chat's Agent Home the custom agent store and the asked agents' chats it was given, which the plugin no longer holds (https://github.com/Brevilabs/obsidian-copilot-private/issues/984)", () => {
+    it("hands the open chat's Copilot home the custom agent store and the asked agents' chats it was given, which the plugin no longer holds (https://github.com/Brevilabs/obsidian-copilot-private/issues/984)", () => {
       const { manager } = makeManager({
         activeProjectId: GLOBAL_SCOPE,
         scopeSessions: [session("global-1")],
@@ -212,17 +232,32 @@ describe("AgentModeChat", () => {
 
       render(
         <AgentModeChat
-          plugin={{ app: {}, agentSessionManager: manager } as unknown as CopilotPlugin}
+          plugin={pluginFor(manager)}
           customAgents={customAgents}
           hiddenAgentChats={hiddenAgentChats}
+          homeFeatures={HOME_FEATURES}
           onSaveChat={() => {}}
           updateUserMessageHistory={() => {}}
         />
       );
 
-      expect(screen.getByTestId("agent-home")).toBeTruthy();
-      expect(mockAgentHome).toHaveBeenLastCalledWith(
+      expect(screen.getByTestId("copilot-home")).toBeTruthy();
+      expect(mockCopilotHome).toHaveBeenLastCalledWith(
         expect.objectContaining({ customAgents, hiddenAgentChats })
+      );
+    });
+
+    it("opens Copilot home with the active chat and draft without a license (https://github.com/Brevilabs/obsidian-copilot-private/issues/1153)", () => {
+      const manager = renderOpenChat();
+
+      expect(screen.getByTestId("copilot-home")).toBeTruthy();
+      expect(mockCopilotHome).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          manager,
+          sessionId: "s-1",
+          chatInputId: "chat-1",
+          features: HOME_FEATURES,
+        })
       );
     });
 
@@ -313,21 +348,22 @@ describe("AgentModeChat", () => {
         (manager.getActiveSession as jest.Mock).mockReturnValue(active);
         (manager.getActiveChatUIState as jest.Mock).mockReturnValue({});
         const { rerender } = renderChat(manager);
-        const home = screen.getByTestId("agent-home");
+        const home = screen.getByTestId("copilot-home");
         mockInstallState = state;
         mockHasAuth = signedOut;
         mockAuthStatus = { signedIn: !signedOut };
         (manager.isPreloadReady as jest.Mock).mockReturnValue(false);
         rerender(
           <AgentModeChat
-            plugin={{ agentSessionManager: manager } as unknown as CopilotPlugin}
+            plugin={pluginFor(manager)}
             customAgents={undefined}
             hiddenAgentChats={undefined}
+            homeFeatures={HOME_FEATURES}
             onSaveChat={() => {}}
             updateUserMessageHistory={() => {}}
           />
         );
-        expect(screen.getByTestId("agent-home")).toBe(home);
+        expect(screen.getByTestId("copilot-home")).toBe(home);
       }
     );
     it("waits for authentication before auto-starting and starts after sign-in (https://github.com/Brevilabs/obsidian-copilot-private/issues/532)", () => {
@@ -343,9 +379,10 @@ describe("AgentModeChat", () => {
       const renderAgain = () =>
         rerender(
           <AgentModeChat
-            plugin={{ agentSessionManager: manager } as unknown as CopilotPlugin}
+            plugin={pluginFor(manager)}
             customAgents={undefined}
             hiddenAgentChats={undefined}
+            homeFeatures={HOME_FEATURES}
             onSaveChat={() => {}}
             updateUserMessageHistory={() => {}}
           />

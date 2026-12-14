@@ -38,6 +38,8 @@ function makeDescriptor(partial: Partial<BackendDescriptor>): BackendDescriptor 
     id: "codex",
     displayName: "Codex",
     wire: identityWire,
+    initialEnabledModels: (models: Array<{ baseModelId: string }>) =>
+      models.map((m) => m.baseModelId),
     ...partial,
   } as unknown as BackendDescriptor;
 }
@@ -160,6 +162,39 @@ describe("agentModelDiscovery", () => {
       unsub();
     });
 
+    it("registers the resolved ID and syncs when only the alias target changes (https://github.com/Brevilabs/obsidian-copilot-private/issues/1125)", async () => {
+      mockDescriptors = [makeDescriptor({ id: "claude" })];
+      const m = makeManagerFake();
+      const a = makeApiFake();
+      const catalog = (resolvedModelId: string) => ({
+        availableModels: [
+          {
+            baseModelId: "fable",
+            resolvedModelId,
+            name: "Fable",
+            provider: null,
+            effortOptions: [],
+          },
+        ],
+      });
+      m.setCatalog("claude", catalog("claude-fable-5-2"));
+      const unsub = wireAgentModelDiscovery(makePlugin(a.api), m.manager);
+      await waitForDiscoveryLog("first enrollment for claude");
+      expect(a.registerAgentProvider.mock.calls[0][0]).toMatchObject({
+        wireModelIds: ["fable"],
+        resolvedModelIds: { fable: "claude-fable-5-2" },
+      });
+
+      m.setCatalog("claude", catalog("claude-fable-5-1"));
+      m.emit();
+      await waitFor(() => expect(a.syncAgentModels).toHaveBeenCalledTimes(1));
+      expect(a.syncAgentModels.mock.calls[0][0]).toMatchObject({
+        wireModelIds: ["fable"],
+        resolvedModelIds: { fable: "claude-fable-5-1" },
+      });
+      unsub();
+    });
+
     it("leaves a model with an empty reported name out of the fallback display names", async () => {
       mockDescriptors = [makeDescriptor({ id: "codex" })];
       const m = makeManagerFake();
@@ -180,16 +215,28 @@ describe("agentModelDiscovery", () => {
       unsub();
     });
 
-    it("leaves auto-enroll ids unset for codex so its whole catalog starts enabled", async () => {
-      mockDescriptors = [makeDescriptor({ id: "codex" })];
+    it("turns on only the models the backend picks from every reported model and its name", async () => {
+      const initialEnabledModels = jest.fn(() => ["gpt-5.5"]);
+      mockDescriptors = [makeDescriptor({ id: "codex", initialEnabledModels })];
       const m = makeManagerFake();
       const a = makeApiFake();
-      m.setCatalog("codex", catalogWithModels(["gpt-5", "gpt-5.5"]));
+      m.setCatalog("codex", {
+        availableModels: [
+          { baseModelId: "gpt-5", name: "GPT-5", provider: null, effortOptions: [] },
+          { baseModelId: "gpt-5.5", name: "GPT-5.5", provider: null, effortOptions: [] },
+        ],
+      });
 
       const unsub = wireAgentModelDiscovery(makePlugin(a.api), m.manager);
       await waitForDiscoveryLog("first enrollment for codex");
 
-      expect(a.registerAgentProvider.mock.calls[0][0].autoEnrollModelIds).toBeUndefined();
+      expect(initialEnabledModels).toHaveBeenCalledWith([
+        { baseModelId: "gpt-5", name: "GPT-5" },
+        { baseModelId: "gpt-5.5", name: "GPT-5.5" },
+      ]);
+      const input = a.registerAgentProvider.mock.calls[0][0];
+      expect(input.wireModelIds).toEqual(["gpt-5", "gpt-5.5"]);
+      expect(input.autoEnrollModelIds).toEqual(["gpt-5.5"]);
       unsub();
     });
 
@@ -217,45 +264,22 @@ describe("agentModelDiscovery", () => {
       unsub();
     });
 
-    it("auto-enrolls only the first three OpenCode models while registering all of them", async () => {
-      mockDescriptors = [makeDescriptor({ id: "opencode" })];
+    it("offers the backend only the OpenCode models it registers, leaving out BYOK-managed ones", async () => {
+      const initialEnabledModels = jest.fn(() => []);
+      mockDescriptors = [makeDescriptor({ id: "opencode", initialEnabledModels })];
       const m = makeManagerFake();
       const a = makeApiFake();
+      a.byok.push({ origin: { kind: "byok", catalogProviderId: "anthropic" } });
       m.setCatalog(
         "opencode",
-        catalogWithModels([
-          "opencode/big-pickle",
-          "opencode/claude-fable-5",
-          "opencode/claude-haiku-4-5",
-          "opencode/claude-opus-4-1",
-          "opencode/small-gherkin",
-        ])
+        catalogWithModels(["anthropic/claude-sonnet-4-5", "opencode/big-pickle"])
       );
 
       const unsub = wireAgentModelDiscovery(makePlugin(a.api), m.manager);
       await waitForDiscoveryLog("first enrollment for opencode");
 
-      const input = a.registerAgentProvider.mock.calls[0][0];
-      expect(input.wireModelIds).toHaveLength(5);
-      expect(input.autoEnrollModelIds).toEqual([
-        "opencode/big-pickle",
-        "opencode/claude-fable-5",
-        "opencode/claude-haiku-4-5",
-      ]);
-      unsub();
-    });
-
-    it("auto-enrolls every OpenCode model when fewer than three are reported", async () => {
-      mockDescriptors = [makeDescriptor({ id: "opencode" })];
-      const m = makeManagerFake();
-      const a = makeApiFake();
-      m.setCatalog("opencode", catalogWithModels(["opencode/big-pickle"]));
-
-      const unsub = wireAgentModelDiscovery(makePlugin(a.api), m.manager);
-      await waitForDiscoveryLog("first enrollment for opencode");
-
-      expect(a.registerAgentProvider.mock.calls[0][0].autoEnrollModelIds).toEqual([
-        "opencode/big-pickle",
+      expect(initialEnabledModels).toHaveBeenCalledWith([
+        { baseModelId: "opencode/big-pickle", name: "opencode/big-pickle" },
       ]);
       unsub();
     });
@@ -280,6 +304,7 @@ describe("agentModelDiscovery", () => {
         wireModelIds: ["gpt-5", "gpt-5.5"],
         fallbackDisplayNames: { "gpt-5": "gpt-5", "gpt-5.5": "gpt-5.5" },
         fallbackDescriptions: {},
+        resolvedModelIds: {},
       });
       unsub();
     });

@@ -66,6 +66,9 @@ jest.mock("@/utils/chatDeepLink", () => ({
 const mockSkillManagerDispose = jest.fn();
 const mockSkillManagerHasInstance = jest.fn(() => true);
 const mockHiddenAgentChats = {};
+const mockNoteQuotesStart = jest.fn();
+const mockNoteQuotesAddToChatAction = jest.fn();
+const mockNoteQuoteHighlightSource = { quotes: jest.fn() };
 jest.mock("@/agentMode", () => ({
   SkillManager: {
     hasInstance: () => mockSkillManagerHasInstance(),
@@ -80,18 +83,34 @@ jest.mock("@/agentMode", () => ({
     hiddenAgentChats: mockHiddenAgentChats,
   })),
   CopilotAgentView: jest.fn(),
-  SessionsSidebarView: jest.fn(),
+  copilotHomeFeatures: {},
+  closeRetiredNavigatorLeaves: jest.fn(),
   PlanPreviewView: jest.fn(),
   TurnDiffView: jest.fn(),
   startCustomAgentChat: jest.fn(),
   MAX_PROVIDED_TOOL_NAME_LENGTH: 41,
+  NoteQuotes: jest.fn(() => ({
+    start: mockNoteQuotesStart,
+    highlightSource: () => mockNoteQuoteHighlightSource,
+    addToChatAction: mockNoteQuotesAddToChatAction,
+  })),
 }));
 jest.mock("@/agentMode/agentModelDiscovery", () => ({ wireAgentModelDiscovery: jest.fn() }));
+jest.mock("@/editor/noteQuoteHighlights", () => ({ watchNoteQuoteHighlights: jest.fn() }));
+jest.mock("@/commands/contextMenu", () => ({ registerContextMenu: jest.fn() }));
 jest.mock("@/connectors/connectionManager");
+jest.mock("@/miyo/openCopilotSearch", () => ({
+  openCopilotSearch: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("@/connectors/custom/customConnectors");
 
 import CopilotPlugin from "@/main";
-import { CopilotAgentView, createAgentSessionManager, SessionsSidebarView } from "@/agentMode";
+import {
+  closeRetiredNavigatorLeaves,
+  CopilotAgentView,
+  createAgentSessionManager,
+  NoteQuotes,
+} from "@/agentMode";
 import { BrevilabsClient } from "@/LLMProviders/brevilabsClient";
 import * as obsidianModule from "obsidian";
 import CopilotView from "@/components/CopilotView";
@@ -133,19 +152,22 @@ import { startActiveWebTabTracking } from "@/services/webViewerService/webViewer
 import { isDesktopRuntime } from "@/utils/desktopRuntime";
 import { disposeNotificationSound } from "@/utils/notificationSound";
 import { findChatFileByDeepLinkId } from "@/utils/chatDeepLink";
-import { Notice, TFile, type WorkspaceLeaf } from "obsidian";
+import { Notice, TFile, type MarkdownView, type WorkspaceLeaf } from "obsidian";
+import type { EditorView } from "@codemirror/view";
+import { watchNoteQuoteHighlights } from "@/editor/noteQuoteHighlights";
+import { registerContextMenu } from "@/commands/contextMenu";
 import { ConnectionManager } from "@/connectors/connectionManager";
 import { CustomAgentStore } from "@/agents/CustomAgentStore";
 import { START_AGENT_CHAT_COMMAND_ID } from "@/agents/startAgentChatCommand";
 import { ConnectorTools } from "@/connectors/connectorTools";
 import { CustomConnectors } from "@/connectors/custom/customConnectors";
+import { openCopilotSearch } from "@/miyo/openCopilotSearch";
 
 function createPluginUnderTest(calls: string[]) {
   const plugin = Object.create(CopilotPlugin.prototype) as CopilotPlugin;
 
   Object.assign(plugin, {
     app: { workspace: { getLeavesOfType: jest.fn(() => []) } },
-    chatSelectionHighlightController: { cleanup: jest.fn(() => calls.push("highlight")) },
     agentModelDiscoveryUnsubscriber: jest.fn(() => calls.push("modelDiscovery")),
     agentSessionManager: {
       shutdown: jest.fn(async () => {
@@ -223,6 +245,87 @@ describe("main", () => {
           expect(Notice).toHaveBeenCalledWith("Could not copy chat link.");
         }
       );
+    });
+
+    describe("openCopilotSettings()", () => {
+      it("opens Obsidian's settings on Copilot's Basic tab, from the chat header — https://github.com/Brevilabs/obsidian-copilot-private/issues/1103", () => {
+        const plugin = createPluginUnderTest([]);
+        const setting = { open: jest.fn(), openTabById: jest.fn() };
+        Object.assign(plugin, { app: { setting } });
+        const ownerWindow = {
+          requestAnimationFrame: (callback: () => void) => callback(),
+        } as unknown as Window;
+
+        plugin.openCopilotSettings(ownerWindow);
+
+        expect(setting.open).toHaveBeenCalledTimes(1);
+        expect(setting.openTabById).toHaveBeenCalledWith("copilot");
+      });
+    });
+
+    describe("openCopilotSearch()", () => {
+      beforeEach(() => jest.clearAllMocks());
+
+      it("keeps notes-only search on mobile without desktop chat sources — https://github.com/Brevilabs/obsidian-copilot-private/issues/1110", async () => {
+        const plugin = createPluginUnderTest([]);
+        const brevilabsClient = { broca: jest.fn() };
+        Object.assign(plugin, {
+          brevilabsClient,
+        });
+
+        await plugin.openCopilotSearch();
+
+        expect(openCopilotSearch).toHaveBeenCalledWith(plugin.app, brevilabsClient, null, "all");
+      });
+
+      function desktopSearch(chatOpen: boolean | null) {
+        const plugin = createPluginUnderTest([]);
+        const brevilabsClient = { broca: jest.fn() };
+        const home = {
+          chats: jest.fn(),
+          actions: jest.fn(),
+          teammates: jest.fn(),
+          projects: jest.fn(),
+        };
+        Object.assign(plugin, {
+          app: {
+            workspace: {
+              getLeavesOfType: jest.fn((type: string) =>
+                type === CHAT_AGENT_VIEWTYPE && chatOpen !== null ? [{}] : []
+              ),
+            },
+          },
+          brevilabsClient,
+          loadCopilotSearchHome: jest.fn().mockResolvedValue(home),
+          agentSessionManager: {
+            getActiveSession: () => ({ hasUserVisibleMessages: () => chatOpen === true }),
+          },
+        });
+        return { plugin, brevilabsClient, home };
+      }
+
+      it.each([
+        { where: "the home", chatOpen: false, type: "all" },
+        { where: "Copilot Chat closed", chatOpen: null, type: "all" },
+        { where: "a chat open", chatOpen: true, type: "chats" },
+      ])(
+        "opens Copilot search with the home's chats, actions, teammates and projects, with $type picked when opened with $where showing — https://github.com/Brevilabs/obsidian-copilot-private/issues/1142",
+        async ({ chatOpen, type }) => {
+          const { plugin, brevilabsClient, home } = desktopSearch(chatOpen);
+
+          await plugin.openCopilotSearch();
+
+          expect(openCopilotSearch).toHaveBeenCalledWith(plugin.app, brevilabsClient, home, type);
+        }
+      );
+
+      it("opens Copilot search with the type its caller asks for, even while a chat is open — https://github.com/Brevilabs/obsidian-copilot-private/issues/1142", async () => {
+        const { plugin, brevilabsClient, home } = desktopSearch(true);
+
+        await plugin.openCopilotSearch("all");
+
+        expect(openCopilotSearch).toHaveBeenCalledWith(plugin.app, brevilabsClient, home, "all");
+      });
     });
 
     describe("openChatDeepLink()", () => {
@@ -304,6 +407,23 @@ describe("main", () => {
         options.onSelectionClear({ url: quote.url, reason: "selection-cleared" });
         expect(getSelectedTextContexts()).toEqual([]);
         (isDesktopRuntime as jest.Mock).mockReturnValue(false);
+      });
+    });
+
+    describe("activateRelevantNotesView()", () => {
+      it("reveals the open Relevant Notes pane and activates it with focus, so the keyboard lands in it and not on the page (https://github.com/Brevilabs/obsidian-copilot-private/issues/1139)", async () => {
+        const leaf = {} as WorkspaceLeaf;
+        const plugin = createPluginUnderTest([]);
+        const revealLeaf = jest.fn();
+        const setActiveLeaf = jest.fn();
+        Object.assign(plugin, {
+          app: { workspace: { getLeavesOfType: jest.fn(() => [leaf]), revealLeaf, setActiveLeaf } },
+        });
+
+        await expect(plugin.activateRelevantNotesView()).resolves.toBe(leaf);
+
+        expect(revealLeaf).toHaveBeenCalledWith(leaf);
+        expect(setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true });
       });
     });
 
@@ -469,6 +589,31 @@ describe("main", () => {
       });
     });
 
+    describe("initActiveLeafChangeHandler()", () => {
+      function activate(viewType: string) {
+        const plugin = createPluginUnderTest([]);
+        let onLeafChange: (leaf: unknown) => void = () => {};
+        Object.assign(plugin, {
+          registerEvent: jest.fn(),
+          app: {
+            workspace: {
+              on: (_name: string, handler: (leaf: unknown) => void) => (onLeafChange = handler),
+            },
+          },
+        });
+        const emitChatIsVisible = jest.spyOn(plugin, "emitChatIsVisible").mockImplementation();
+        plugin.initActiveLeafChangeHandler();
+        onLeafChange({ getViewState: () => ({ type: viewType }) });
+        return emitChatIsVisible;
+      }
+
+      it("focuses the chat input when a chat becomes the active tab, and nothing for other tabs", () => {
+        expect(activate(CHAT_AGENT_VIEWTYPE)).toHaveBeenCalledWith(CHAT_AGENT_VIEWTYPE);
+        expect(activate(CHAT_VIEWTYPE)).toHaveBeenCalledWith(CHAT_VIEWTYPE);
+        expect(activate("markdown")).not.toHaveBeenCalled();
+      });
+    });
+
     describe("addNoteToActiveChat()", () => {
       beforeEach(() => {
         jest.clearAllMocks();
@@ -575,6 +720,12 @@ describe("main", () => {
           return call?.[1]({} as WorkspaceLeaf);
         };
         return { plugin, registrations, finishStartup, openCopilotChatLink, openRegisteredView };
+      }
+
+      function editorMenuHandler(plugin: CopilotPlugin) {
+        type Handler = (menu: unknown, editor: unknown) => void;
+        const on = plugin.app.workspace.on as unknown as jest.Mock<unknown, [string, Handler]>;
+        return on.mock.calls.find(([event]) => event === "editor-menu")![1];
       }
 
       function deferred() {
@@ -687,6 +838,20 @@ describe("main", () => {
         expect(registrations.registerObsidianProtocolHandler).toHaveBeenCalledTimes(1);
       });
 
+      it("closes the Copilot Navigator pane a workspace saved by an older version restores, once startup finishes on desktop, for https://github.com/Brevilabs/obsidian-copilot-private/issues/1133", async () => {
+        (isDesktopRuntime as jest.Mock).mockReturnValue(true);
+        (startActiveWebTabTracking as jest.Mock).mockReturnValue({
+          activeLeafRef: {},
+          layoutRef: {},
+        });
+        const { plugin, finishStartup } = createLoadingPlugin();
+
+        plugin.onload();
+        await finishStartup();
+
+        expect(closeRetiredNavigatorLeaves).toHaveBeenCalledWith(plugin.app.workspace);
+      });
+
       it("keeps the active web tab when focus moves into Quick Chat or Agent Chat on desktop https://github.com/Brevilabs/obsidian-copilot-private/issues/667", async () => {
         (isDesktopRuntime as jest.Mock).mockReturnValue(true);
         (startActiveWebTabTracking as jest.Mock).mockReturnValue({
@@ -761,7 +926,7 @@ describe("main", () => {
         ).not.toContain(START_AGENT_CHAT_COMMAND_ID);
       });
 
-      it("hands the Agent Chat view the custom agent store and the asked agents' chats, and the sessions sidebar view the same store, since the plugin holds neither (https://github.com/Brevilabs/obsidian-copilot-private/issues/984)", async () => {
+      it("hands the Agent Chat view the custom agent store and the asked agents' chats, since the plugin holds neither (https://github.com/Brevilabs/obsidian-copilot-private/issues/984)", async () => {
         (isDesktopRuntime as jest.Mock).mockReturnValue(true);
         (startActiveWebTabTracking as jest.Mock).mockReturnValue({
           activeLeafRef: {},
@@ -772,14 +937,114 @@ describe("main", () => {
         plugin.onload();
         await finishStartup();
         openRegisteredView(CHAT_AGENT_VIEWTYPE);
-        openRegisteredView(SESSIONS_SIDEBAR_VIEWTYPE);
 
         const store = jest.mocked(createAgentSessionManager).mock.lastCall?.[2];
         const agentViewArgs = jest.mocked(CopilotAgentView).mock.lastCall;
         expect(store).toBeInstanceOf(CustomAgentStore);
         expect(agentViewArgs?.[2]).toBe(store);
         expect(agentViewArgs?.[3]).toBe(mockHiddenAgentChats);
-        expect(jest.mocked(SessionsSidebarView).mock.lastCall?.[2]).toBe(store);
+      });
+
+      it("https://github.com/Brevilabs/obsidian-copilot-private/issues/1100 starts note quotes on desktop, handing them a chat opener that reveals an open Agent Chat without focusing its composer or opens one without making it the active tab, and Quick Ask on a selection's editor", async () => {
+        (isDesktopRuntime as jest.Mock).mockReturnValue(true);
+        (startActiveWebTabTracking as jest.Mock).mockReturnValue({
+          activeLeafRef: {},
+          layoutRef: {},
+        });
+        const { plugin, finishStartup } = createLoadingPlugin();
+
+        plugin.onload();
+        await finishStartup();
+
+        const [component, manager, host] = jest.mocked(NoteQuotes).mock.lastCall!;
+        expect(component).toBe(plugin);
+        expect(manager).toBe(plugin.agentSessionManager);
+        expect(mockNoteQuotesStart).toHaveBeenCalledTimes(1);
+
+        const view = { eventTarget: { queueVisible: jest.fn() } };
+        const openLeaf = { view } as unknown as WorkspaceLeaf;
+        const newLeaf = {
+          setViewState: jest.fn().mockResolvedValue(undefined),
+        } as unknown as WorkspaceLeaf;
+        const getLeavesOfType = jest.fn(() => [openLeaf]);
+        const revealLeaf = jest.fn();
+        Object.assign(plugin.app.workspace, {
+          getLeavesOfType,
+          revealLeaf,
+          getLeaf: () => newLeaf,
+          getRightLeaf: () => newLeaf,
+        });
+        await expect(host.openChatView(false)).resolves.toBe(openLeaf);
+        expect(revealLeaf).toHaveBeenCalledWith(openLeaf);
+        expect(view.eventTarget.queueVisible).not.toHaveBeenCalled();
+
+        getLeavesOfType.mockReturnValue([]);
+        await expect(host.openChatView(false)).resolves.toBe(newLeaf);
+        expect(newLeaf.setViewState).toHaveBeenCalledWith({
+          type: CHAT_AGENT_VIEWTYPE,
+          active: false,
+        });
+
+        const show = jest.spyOn(plugin.quickAskController, "show").mockImplementation();
+        const noteView = {} as MarkdownView;
+        const editor = {} as EditorView;
+        host.quickAsk(noteView, editor);
+        expect(show).toHaveBeenCalledWith(noteView, editor);
+      });
+
+      it("https://github.com/Brevilabs/obsidian-copilot-private/issues/1101 highlights the note quotes' passages in notes on desktop, and lets a chat open a note quote's comment form over its passage in the note from the quote's badge", async () => {
+        (isDesktopRuntime as jest.Mock).mockReturnValue(true);
+        (startActiveWebTabTracking as jest.Mock).mockReturnValue({
+          activeLeafRef: {},
+          layoutRef: {},
+        });
+        const openAtPassage = jest.fn(() => true);
+        jest.mocked(watchNoteQuoteHighlights).mockReturnValueOnce(openAtPassage);
+        const { plugin, finishStartup } = createLoadingPlugin();
+
+        plugin.onload();
+        await finishStartup();
+
+        expect(watchNoteQuoteHighlights).toHaveBeenCalledWith(plugin, mockNoteQuoteHighlightSource);
+        expect(plugin.openNoteQuoteAtPassage?.("q1")).toBe(true);
+        expect(openAtPassage).toHaveBeenCalledWith("q1");
+      });
+
+      it("https://github.com/Brevilabs/obsidian-copilot-private/issues/1105 gives the editor's Copilot menu the note quotes' Add to chat for the editor's selection on desktop", async () => {
+        (isDesktopRuntime as jest.Mock).mockReturnValue(true);
+        (startActiveWebTabTracking as jest.Mock).mockReturnValue({
+          activeLeafRef: {},
+          layoutRef: {},
+        });
+        const addToChat = jest.fn();
+        mockNoteQuotesAddToChatAction.mockReturnValue(addToChat);
+        const { plugin, finishStartup } = createLoadingPlugin();
+
+        plugin.onload();
+        await finishStartup();
+        const openMenu = editorMenuHandler(plugin);
+        const menu = { id: "menu" };
+        const editor = { id: "editor" };
+        openMenu(menu, editor);
+
+        expect(mockNoteQuotesAddToChatAction).toHaveBeenCalledWith(editor);
+        expect(registerContextMenu).toHaveBeenCalledWith(menu, plugin.app, addToChat);
+      });
+
+      it("https://github.com/Brevilabs/obsidian-copilot-private/issues/1105 leaves Add to chat out of the editor's Copilot menu and the command palette where agent chats cannot open, as on mobile", async () => {
+        const { plugin, registrations, finishStartup } = createLoadingPlugin();
+
+        plugin.onload();
+        await finishStartup();
+        const openMenu = editorMenuHandler(plugin);
+        const menu = { id: "menu" };
+        openMenu(menu, { id: "editor" });
+
+        expect(registerContextMenu).toHaveBeenCalledWith(menu, plugin.app, undefined);
+        expect(NoteQuotes).not.toHaveBeenCalled();
+        expect(
+          registrations.addCommand.mock.calls.map(([command]) => (command as { id: string }).id)
+        ).not.toContain("add-selection-to-chat-context");
       });
 
       it("starts no connection manager on mobile, where connector logins cannot run", async () => {
@@ -1077,7 +1342,7 @@ describe("main", () => {
 
         plugin.onunload();
 
-        expect(calls).toEqual(["audio", "highlight", "modelDiscovery"]);
+        expect(calls).toEqual(["audio", "modelDiscovery"]);
         releaseSessions();
         await flushTeardown();
       });
@@ -1096,7 +1361,6 @@ describe("main", () => {
         await flushTeardown();
 
         expect(calls).toEqual([
-          "highlight",
           "modelDiscovery",
           "sessions",
           "customCommands",
@@ -1114,7 +1378,6 @@ describe("main", () => {
         const calls: string[] = [];
         const plugin = createPluginUnderTest(calls);
         Object.assign(plugin, {
-          chatSelectionHighlightController: undefined,
           agentModelDiscoveryUnsubscriber: undefined,
           agentSessionManager: undefined,
           customCommandRegister: undefined,
@@ -1166,6 +1429,35 @@ describe("main", () => {
 
         expect(mockSkillManagerDispose).not.toHaveBeenCalled();
         expect(logInfo).toHaveBeenCalledWith("Copilot plugin unloaded");
+      });
+    });
+
+    describe("newAgentChat()", () => {
+      beforeEach(() => {
+        jest.clearAllMocks();
+        (isDesktopRuntime as jest.Mock).mockReturnValue(true);
+      });
+
+      it("asks Copilot Chat to focus the new chat's input before starting it, so the keyboard is not left on the page, for https://github.com/Brevilabs/obsidian-copilot-private/issues/1142", async () => {
+        const plugin = createPluginUnderTest([]);
+        const eventTarget = { queueVisible: jest.fn(), queueNewChatFocus: jest.fn() };
+        class AgentView {
+          eventTarget = eventTarget;
+        }
+        const leaf = { view: new AgentView() } as unknown as WorkspaceLeaf;
+        const createSession = jest.fn().mockResolvedValue(undefined);
+        Object.assign(plugin, {
+          CopilotAgentView: AgentView,
+          agentSessionManager: { createSession },
+          app: { workspace: { getLeavesOfType: jest.fn(() => [leaf]), revealLeaf: jest.fn() } },
+        });
+
+        await plugin.newAgentChat();
+
+        expect(createSession).toHaveBeenCalledTimes(1);
+        expect(eventTarget.queueNewChatFocus.mock.invocationCallOrder[0]).toBeLessThan(
+          createSession.mock.invocationCallOrder[0]
+        );
       });
     });
 

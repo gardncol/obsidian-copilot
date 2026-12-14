@@ -30,6 +30,7 @@ export const DESKTOP_VIEW_TYPES = [
 ] as const;
 
 export const COPILOT_AGENT_ICON_ID = "copilot-agent";
+export const RELEVANT_NOTES_ICON_ID = "waypoints";
 
 export const COPILOT_AGENT_ICON_TRANSFORM = "translate(0 8.2) scale(0.6579) translate(-4 -4)";
 export const COPILOT_AGENT_ICON_PATH =
@@ -362,13 +363,12 @@ export const COMMAND_IDS = {
   // Keeps the legacy refresh id so hotkey bindings survive the upgrade.
   // https://github.com/Brevilabs/obsidian-copilot-private/issues/282
   REFRESH_MIYO_INDEX: "index-vault-to-copilot-index",
-  SEARCH_NOTES_WITH_MIYO: "search-notes-with-miyo",
+  OPEN_COPILOT_SEARCH: "open-copilot-search",
   LOAD_COPILOT_CHAT_CONVERSATION: "load-copilot-chat-conversation",
   NEW_CHAT: "new-chat",
   NEW_AGENT_CHAT: "new-agent-chat",
   OPEN_COPILOT_CHAT_WINDOW: "chat-open-window",
   OPEN_AGENT_CHAT_WINDOW: "agent-chat-open-window",
-  OPEN_AGENT_SESSIONS_SIDEBAR: "agent-sessions-sidebar-open",
   OPEN_RELEVANT_NOTES_VIEW: "open-relevant-notes-view",
   TOGGLE_COPILOT_CHAT_WINDOW: "chat-toggle-window",
   TOGGLE_AGENT_CHAT_WINDOW: "agent-chat-toggle-window",
@@ -392,17 +392,16 @@ export const COMMAND_NAMES: Record<CommandId, string> = {
   [COMMAND_IDS.COUNT_WORD_AND_TOKENS_SELECTION]: "Count words and tokens in selection",
   [COMMAND_IDS.DEBUG_WORD_COMPLETION]: "Word completion: Debug",
   [COMMAND_IDS.REFRESH_MIYO_INDEX]: "Refresh Miyo index",
-  [COMMAND_IDS.SEARCH_NOTES_WITH_MIYO]: "Search notes with Miyo",
+  [COMMAND_IDS.OPEN_COPILOT_SEARCH]: "Open Copilot search",
   [COMMAND_IDS.LOAD_COPILOT_CHAT_CONVERSATION]: "Load Copilot Quick Chat history",
   [COMMAND_IDS.NEW_CHAT]: "New Copilot Quick Chat",
   [COMMAND_IDS.NEW_AGENT_CHAT]: "New Copilot Chat",
   [COMMAND_IDS.OPEN_COPILOT_CHAT_WINDOW]: "Open Copilot Quick Chat window",
   [COMMAND_IDS.OPEN_AGENT_CHAT_WINDOW]: "Open Copilot Chat window",
-  [COMMAND_IDS.OPEN_AGENT_SESSIONS_SIDEBAR]: "Open Copilot Navigator",
   [COMMAND_IDS.OPEN_RELEVANT_NOTES_VIEW]: "Open Relevant Notes",
   [COMMAND_IDS.TOGGLE_COPILOT_CHAT_WINDOW]: "Toggle Copilot Quick Chat window",
   [COMMAND_IDS.TOGGLE_AGENT_CHAT_WINDOW]: "Toggle Copilot Chat window",
-  [COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT]: "Add selection to chat context",
+  [COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT]: "Add note selection to chat",
   [COMMAND_IDS.ADD_WEB_SELECTION_TO_CHAT_CONTEXT]: "Add web selection to chat context",
   [COMMAND_IDS.ADD_CUSTOM_COMMAND]: "Add new custom command",
   [COMMAND_IDS.APPLY_CUSTOM_COMMAND]: "Apply custom command",
@@ -422,19 +421,18 @@ export const COMMAND_ICONS: Partial<Record<CommandId, string>> = {
   [COMMAND_IDS.NEW_AGENT_CHAT]: COPILOT_AGENT_ICON_ID,
   [COMMAND_IDS.OPEN_COPILOT_CHAT_WINDOW]: "message-square",
   [COMMAND_IDS.OPEN_AGENT_CHAT_WINDOW]: COPILOT_AGENT_ICON_ID,
-  [COMMAND_IDS.OPEN_AGENT_SESSIONS_SIDEBAR]: "panel-left",
-  [COMMAND_IDS.OPEN_RELEVANT_NOTES_VIEW]: "files",
+  [COMMAND_IDS.OPEN_RELEVANT_NOTES_VIEW]: RELEVANT_NOTES_ICON_ID,
   [COMMAND_IDS.TOGGLE_COPILOT_CHAT_WINDOW]: "message-square",
   [COMMAND_IDS.TOGGLE_AGENT_CHAT_WINDOW]: COPILOT_AGENT_ICON_ID,
   [COMMAND_IDS.LOAD_COPILOT_CHAT_CONVERSATION]: "history",
   [COMMAND_IDS.TRIGGER_QUICK_COMMAND]: "terminal-square",
   [COMMAND_IDS.TRIGGER_QUICK_ASK]: "sparkles",
-  [COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT]: "text-cursor-input",
+  [COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT]: "text-quote",
   [COMMAND_IDS.ADD_WEB_SELECTION_TO_CHAT_CONTEXT]: "globe",
   [COMMAND_IDS.ADD_CUSTOM_COMMAND]: "plus-circle",
   [COMMAND_IDS.APPLY_CUSTOM_COMMAND]: "play-circle",
   [COMMAND_IDS.REFRESH_MIYO_INDEX]: "refresh-cw",
-  [COMMAND_IDS.SEARCH_NOTES_WITH_MIYO]: "search",
+  [COMMAND_IDS.OPEN_COPILOT_SEARCH]: "search",
   [COMMAND_IDS.CLEAR_COPILOT_CACHE]: "eraser",
   [COMMAND_IDS.COUNT_TOTAL_VAULT_TOKENS]: "calculator",
   [COMMAND_IDS.COUNT_WORD_AND_TOKENS_SELECTION]: "hash",
@@ -489,6 +487,7 @@ export const DEFAULT_SETTINGS: CopilotSettings = {
   defaultConversationTag: "copilot-conversation",
   autosaveChat: true,
   autoAttachActiveNote: true,
+  noteSelectionToolbar: true,
   defaultOpenArea: DEFAULT_OPEN_AREA.VIEW,
   defaultSendShortcut: SEND_SHORTCUT.ENTER,
   customPromptsFolder: DEFAULT_CUSTOM_PROMPTS_FOLDER,

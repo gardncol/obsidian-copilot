@@ -23,7 +23,6 @@ import type CopilotPlugin from "@/main";
 import { MiyoRequestError } from "@/miyo/MiyoClient";
 import { requestMiyoIndexRefresh } from "@/miyo/miyoIndex";
 import { getMiyoCustomUrl } from "@/miyo/miyoUtils";
-import { openMiyoNoteSearch } from "@/miyo/openMiyoNoteSearch";
 import { getAllQAMarkdownContent } from "@/search/searchUtils";
 import { getSettings } from "@/settings/model";
 import { WebSelectedTextContext } from "@/types/message";
@@ -33,7 +32,6 @@ import { Editor, MarkdownView, Notice, TFile } from "obsidian";
 import { v4 as uuidv4 } from "uuid";
 import { COMMAND_IDS, COMMAND_ICONS, COMMAND_NAMES, CommandId } from "@/constants";
 import { attachSelection } from "@/selection/selectionStore";
-import { editorSelectionReport } from "@/selection/selectionWatcher";
 import { webSelectionReport } from "@/services/webViewerService/webViewerServiceSelection";
 
 type PublishFile = (file: TFile) => void;
@@ -139,10 +137,6 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
     addCommand(plugin, COMMAND_IDS.OPEN_AGENT_CHAT_WINDOW, () => {
       void plugin.activateAgentView();
     });
-    addCommand(plugin, COMMAND_IDS.OPEN_AGENT_SESSIONS_SIDEBAR, async () => {
-      const { openSessionsSidebar } = await import("@/agentMode");
-      await openSessionsSidebar(plugin);
-    });
     addCommand(plugin, COMMAND_IDS.TOGGLE_AGENT_CHAT_WINDOW, () => {
       void plugin.toggleAgentView();
     });
@@ -235,9 +229,11 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
         new Notice("Miyo is unavailable. Open Miyo, then retry the refresh.");
       }
     });
-
-    addCommand(plugin, COMMAND_IDS.SEARCH_NOTES_WITH_MIYO, () => openMiyoNoteSearch(plugin.app));
   }
+
+  // Registered without Miyo too, so the dialog can guide the user to set Miyo up.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1113
+  addCommand(plugin, COMMAND_IDS.OPEN_COPILOT_SEARCH, () => plugin.openCopilotSearch());
 
   addCommand(plugin, COMMAND_IDS.LOAD_COPILOT_CHAT_CONVERSATION, async () => {
     await plugin.loadCopilotChatHistory();
@@ -273,24 +269,6 @@ export function registerCommands(plugin: CopilotPlugin, publish: PublishFile) {
       logError("Error clearing Copilot log file:", error);
       new Notice("Failed to clear Copilot log file.");
     }
-  });
-
-  addEditorCommand(plugin, COMMAND_IDS.ADD_SELECTION_TO_CHAT_CONTEXT, async (editor: Editor) => {
-    const file = plugin.app.workspace.getActiveFile();
-    if (!file) {
-      new Notice("No active file");
-      return;
-    }
-
-    const report = editorSelectionReport({ editor, file });
-    if (!report?.context) {
-      new Notice("No text selected");
-      return;
-    }
-
-    attachSelection(report);
-
-    await plugin.activateChatViewForContext();
   });
 
   addCommand(plugin, COMMAND_IDS.ADD_WEB_SELECTION_TO_CHAT_CONTEXT, async () => {

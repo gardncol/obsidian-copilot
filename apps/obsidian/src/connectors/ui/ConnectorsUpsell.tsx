@@ -5,7 +5,7 @@ import { NO_OBSIDIAN_TOOLTIP } from "@/connectors/ui/ConnectorRow";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ExternalLink, Lock } from "lucide-react";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 
 const PREVIEW_SERVICE_IDS = ["notion", "linear", "atlassian", "todoist", "granola", "readwise"];
 
@@ -23,19 +23,13 @@ export function ConnectorsUpsell({
   onSeePlans,
 }: ConnectorsUpsellProps): React.ReactElement {
   const [showAll, setShowAll] = useState(false);
+  const listId = useId();
   const services = showAll ? CONNECTOR_CATALOG : PREVIEW_SERVICES;
   return (
     <div className="tw-flex tw-flex-col tw-gap-5">
       <section className="tw-flex tw-flex-col tw-gap-3 tw-rounded-lg tw-border tw-border-solid tw-border-interactive-accent tw-bg-primary tw-p-5 tw-text-sm">
-        <div
-          role="heading"
-          aria-level={2}
-          className="tw-flex tw-flex-wrap tw-items-center tw-gap-2 tw-text-lg tw-font-semibold"
-        >
-          <span className="tw-rounded-full tw-border tw-border-solid tw-border-interactive-accent tw-px-2 tw-text-ui-smaller tw-font-semibold tw-tracking-wide tw-text-accent">
-            PREVIEW
-          </span>
-          Connectors is a preview for Supporters
+        <div role="heading" aria-level={2} className="tw-text-lg tw-font-semibold">
+          Connectors is only available for Plus users
         </div>
         <p className="tw-m-0">
           Connect to Notion, Linear, Jira, Todoist and dozens more, and let every agent read and
@@ -52,7 +46,7 @@ export function ConnectorsUpsell({
             className="tw-h-auto tw-min-h-9 tw-whitespace-normal"
             onClick={onEnterLicenseKey}
           >
-            Already a Supporter? Enter your license key
+            Already have Plus? Enter your license key
           </Button>
           <Button onClick={onSeePlans}>
             See plans <ExternalLink className="tw-size-4" />
@@ -72,12 +66,17 @@ export function ConnectorsUpsell({
           {services.map((service) => (
             <li
               key={service.id}
-              aria-label={service.name}
+              aria-labelledby={`${listId}-${service.id}`}
               className="tw-flex tw-items-center tw-gap-3 tw-rounded-md tw-border tw-border-solid tw-border-border tw-bg-primary tw-px-3 tw-py-2"
             >
               <ConnectorLogo service={service} />
               <div className="tw-min-w-0 tw-flex-1">
-                <div className="tw-truncate tw-text-ui-small tw-font-semibold">{service.name}</div>
+                <div
+                  id={`${listId}-${service.id}`}
+                  className="tw-truncate tw-text-ui-small tw-font-semibold"
+                >
+                  {service.name}
+                </div>
                 <div className="tw-truncate tw-text-ui-smaller tw-text-muted">
                   {service.description}
                 </div>

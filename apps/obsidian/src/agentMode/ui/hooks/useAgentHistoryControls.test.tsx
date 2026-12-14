@@ -1,11 +1,17 @@
 import { useAgentHistoryControls } from "@/agentMode/ui/hooks/useAgentHistoryControls";
-import { GLOBAL_SCOPE } from "@/agentMode/session/scope";
+import { EVERY_CHAT_SCOPE } from "@/agentMode/session/types";
 import type { AgentSessionManager } from "@/agentMode/session/AgentSessionManager";
 import type { ChatHistoryItem } from "@/components/chat-components/ChatHistoryPopover";
+import { confirmStopAndArchive } from "@/agentMode/ui/RecentChatMenu";
 import type CopilotPlugin from "@/main";
 import { buildNativeChatId } from "@/utils/nativeChatId";
 import { act, renderHook } from "@testing-library/react";
 import { type App, Notice, TFile } from "obsidian";
+
+const ISSUE_1135 = "https://github.com/Brevilabs/obsidian-copilot-private/issues/1135";
+jest.mock("@/agentMode/ui/RecentChatMenu", () => ({
+  confirmStopAndArchive: jest.fn(),
+}));
 
 const item = (id: string, backendId?: string): ChatHistoryItem =>
   ({ id, backendId }) as unknown as ChatHistoryItem;
@@ -17,6 +23,10 @@ function makeManager() {
     deleteChatHistory: jest.fn(async () => {}),
     setChatPinned: jest.fn(async (id: string) => ({ id, pinnedAt: 5_000 })),
     setChatArchived: jest.fn(async (id: string) => ({ id, archivedAt: 7_000 })),
+    getRunningChatIds: jest.fn(() => new Set<string>()),
+    getWaitingChatIds: jest.fn(() => new Set<string>()),
+    closeChatSession: jest.fn(async () => {}),
+    getSessionChatIds: jest.fn(() => []),
     ensureChatNote: jest.fn(async (id: string) => id),
     saveActiveSession: jest.fn(async () => ({ path: "chats/saved.md" })),
     getActiveSession: jest.fn(() => null),
@@ -27,6 +37,10 @@ function makeManager() {
     deleteChatHistory: jest.Mock;
     setChatPinned: jest.Mock;
     setChatArchived: jest.Mock;
+    getRunningChatIds: jest.Mock;
+    getWaitingChatIds: jest.Mock;
+    closeChatSession: jest.Mock;
+    getSessionChatIds: jest.Mock;
     ensureChatNote: jest.Mock;
     saveActiveSession: jest.Mock;
     getActiveSession: jest.Mock;
@@ -40,14 +54,17 @@ const LINK_SAVED = "obsidian://copilot-chat?vault=Notes&id=epoch%3A3000";
 
 function makeBookmarks(urls: string[] = []) {
   const bookmarks = {
-    urlBookmarkLookup: Object.fromEntries(
-      urls.map((url) => [url, { type: "url", url, title: url }])
-    ) as Record<string, { type: string; url: string; title: string; ctime?: number }>,
+    items: urls.map((url) => ({ type: "url", url, title: url })) as Array<{
+      type: string;
+      url: string;
+      title: string;
+      ctime?: number;
+    }>,
     addItem: jest.fn((item: { type: string; url: string; title: string }) => {
-      bookmarks.urlBookmarkLookup[item.url] = item;
+      bookmarks.items.push(item);
     }),
-    removeItem: jest.fn((item: { url: string }) => {
-      delete bookmarks.urlBookmarkLookup[item.url];
+    removeItem: jest.fn((item: { type: string; url: string; title: string }) => {
+      bookmarks.items.splice(bookmarks.items.indexOf(item), 1);
     }),
   };
   return bookmarks;
@@ -104,16 +121,17 @@ function makeBookmarkingPlugin(bookmarks: ReturnType<typeof makeBookmarks> | nul
 
 const plugin = makeBookmarkingPlugin(null);
 
-const renderControls = (manager: AgentSessionManager, scope?: string) =>
-  renderHook(({ s }: { s?: string }) => useAgentHistoryControls(manager, plugin, s), {
-    initialProps: { s: scope },
-  });
+const renderControls = (manager: AgentSessionManager) =>
+  renderHook(() => useAgentHistoryControls(manager, plugin));
 
 describe("useAgentHistoryControls", () => {
-  beforeEach(() => (Notice as unknown as jest.Mock).mockClear());
+  beforeEach(() => {
+    (Notice as unknown as jest.Mock).mockClear();
+    jest.mocked(confirmStopAndArchive).mockReset();
+  });
 
   describe("useAgentHistoryControls()", () => {
-    it("loads the history of every chat when no scope is given", async () => {
+    it("loads home history across all projects (https://github.com/Brevilabs/obsidian-copilot-private/issues/1134)", async () => {
       const manager = makeManager() as AgentSessionManager & { getChatHistoryItems: jest.Mock };
       const { result } = renderControls(manager);
 
@@ -121,7 +139,7 @@ describe("useAgentHistoryControls", () => {
         await result.current.loadChatHistory();
       });
 
-      expect(manager.getChatHistoryItems).toHaveBeenCalledWith(undefined);
+      expect(manager.getChatHistoryItems).toHaveBeenCalledWith(EVERY_CHAT_SCOPE);
       expect(result.current.chatHistoryItems).toHaveLength(2);
     });
 
@@ -177,88 +195,30 @@ describe("useAgentHistoryControls", () => {
       expect(manager.getChatHistoryItems).toHaveBeenCalledTimes(2);
     });
 
-    it("loads only the chats of the given project scope", async () => {
-      const manager = makeManager() as AgentSessionManager & { getChatHistoryItems: jest.Mock };
-      const { result } = renderControls(manager, "project-1");
+    it("distinguishes loading from an empty home (https://github.com/Brevilabs/obsidian-copilot-private/issues/1134)", async () => {
+      const manager = makeManager();
+      manager.getChatHistoryItems.mockResolvedValue([]);
+      const { result } = renderControls(manager);
+      expect(result.current.historyLoaded).toBe(false);
 
-      await act(async () => {
-        await result.current.loadChatHistory();
-      });
-
-      expect(manager.getChatHistoryItems).toHaveBeenCalledWith("project-1");
-    });
-
-    it("hides the previous scope's chats after a scope change until the new scope's load lands", async () => {
-      const manager = makeManager() as AgentSessionManager & { getChatHistoryItems: jest.Mock };
-      const { result, rerender } = renderControls(manager, "project-1");
-
-      await act(async () => {
-        await result.current.loadChatHistory();
-      });
-      expect(result.current.chatHistoryItems).toHaveLength(2);
-
-      rerender({ s: "project-2" });
+      await act(() => result.current.loadChatHistory());
+      expect(result.current.historyLoaded).toBe(true);
       expect(result.current.chatHistoryItems).toHaveLength(0);
-
-      await act(async () => {
-        await result.current.loadChatHistory();
-      });
-      expect(manager.getChatHistoryItems).toHaveBeenLastCalledWith("project-2");
-      expect(result.current.chatHistoryItems).toHaveLength(2);
     });
 
-    it("ignores a load that resolves after its scope was replaced by another scope", async () => {
-      const resolvers: Record<string, (items: ChatHistoryItem[]) => void> = {};
-      const manager = {
-        getChatHistoryItems: jest.fn(
-          (s?: string) =>
-            new Promise<ChatHistoryItem[]>((resolve) => {
-              resolvers[s ?? GLOBAL_SCOPE] = resolve;
-            })
-        ),
-        updateChatTitle: jest.fn(async () => {}),
-        deleteChatHistory: jest.fn(async () => {}),
-      } as unknown as AgentSessionManager & { getChatHistoryItems: jest.Mock };
-
-      const { result, rerender } = renderControls(manager, "project-1");
-
-      let loadA!: Promise<void>;
-      act(() => {
-        loadA = result.current.loadChatHistory();
-      });
-
-      rerender({ s: "project-2" });
-      let loadB!: Promise<void>;
-      act(() => {
-        loadB = result.current.loadChatHistory();
-      });
-
-      await act(async () => {
-        resolvers["project-2"]([item("b1"), item("b2")]);
-        await loadB;
-      });
-      expect(result.current.chatHistoryItems).toHaveLength(2);
-
-      await act(async () => {
-        resolvers["project-1"]([item("a1")]);
-        await loadA;
-      });
-      expect(result.current.chatHistoryItems).toHaveLength(2);
-    });
-
-    it("deletes the chat and reloads the history of the same scope", async () => {
+    it("deletes the chat and refreshes the combined history", async () => {
       const manager = makeManager() as AgentSessionManager & {
         getChatHistoryItems: jest.Mock;
         deleteChatHistory: jest.Mock;
       };
-      const { result } = renderControls(manager, "project-1");
+      const { result } = renderControls(manager);
 
       await act(async () => {
         await result.current.deleteChat("a");
       });
 
       expect(manager.deleteChatHistory).toHaveBeenCalledWith("a");
-      expect(manager.getChatHistoryItems).toHaveBeenCalledWith("project-1");
+      expect(manager.getChatHistoryItems).toHaveBeenCalledWith(EVERY_CHAT_SCOPE);
     });
 
     it.each([["claude", "Claude Code"]])(
@@ -471,6 +431,53 @@ describe("useAgentHistoryControls", () => {
       expect(manager.getChatHistoryItems).toHaveBeenCalledTimes(1);
     });
 
+    it(`leaves a responding chat running and listed when archiving is cancelled (${ISSUE_1135})`, async () => {
+      const manager = makeManager();
+      manager.getRunningChatIds.mockReturnValue(new Set(["a"]));
+      const { result } = renderControls(manager);
+      await act(() => result.current.loadChatHistory());
+
+      jest.mocked(confirmStopAndArchive).mockResolvedValue(false);
+      await act(() => result.current.setChatArchived("a", true));
+
+      expect(confirmStopAndArchive).toHaveBeenCalledTimes(1);
+      expect(manager.closeChatSession).not.toHaveBeenCalled();
+      expect(manager.setChatArchived).not.toHaveBeenCalled();
+      expect(result.current.chatHistoryItems).toEqual([item("a"), item("b")]);
+    });
+
+    it(`saves a chat waiting for approval before shutting it down and archiving its note on confirmation (${ISSUE_1135})`, async () => {
+      const manager = makeManager();
+      manager.getWaitingChatIds.mockReturnValue(new Set([NATIVE_ID]));
+      manager.getChatHistoryItems.mockResolvedValue([item(NATIVE_ID)]);
+      manager.ensureChatNote.mockResolvedValue("chats/saved.md");
+      const { result } = renderControls(manager);
+      await act(() => result.current.loadChatHistory());
+
+      jest.mocked(confirmStopAndArchive).mockResolvedValue(true);
+      await act(() => result.current.setChatArchived(NATIVE_ID, true));
+
+      expect(confirmStopAndArchive).toHaveBeenCalledTimes(1);
+      expect(manager.closeChatSession).toHaveBeenCalledWith(NATIVE_ID);
+      expect(result.current.archivedChatItems).toEqual([
+        { id: "chats/saved.md", archivedAt: 7_000 },
+      ]);
+    });
+
+    it(`keeps a chat visible when its agent cannot stop the running task (${ISSUE_1135})`, async () => {
+      const manager = makeManager();
+      manager.getRunningChatIds.mockReturnValue(new Set(["a"]));
+      manager.closeChatSession.mockRejectedValue(new Error("Unavailable"));
+      const { result } = renderControls(manager);
+      await act(() => result.current.loadChatHistory());
+
+      jest.mocked(confirmStopAndArchive).mockResolvedValue(true);
+      await expect(result.current.setChatArchived("a", true)).rejects.toThrow("Unavailable");
+
+      expect(result.current.chatHistoryItems).toEqual([item("a"), item("b")]);
+      expect(manager.setChatArchived).not.toHaveBeenCalled();
+    });
+
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/805 hides a pinned chat from the chat list once it is archived", async () => {
       const manager = makeManager();
       manager.getChatHistoryItems.mockResolvedValue([{ id: "a", pinnedAt: 5_000 }, item("b")]);
@@ -579,7 +586,7 @@ describe("useAgentHistoryControls", () => {
         await result.current.deleteChat("chats/agent__a.md");
       });
 
-      expect(Object.keys(bookmarks.urlBookmarkLookup)).toEqual([LINK_SAVED]);
+      expect(bookmarks.items.map((entry) => entry.url)).toEqual([LINK_SAVED]);
     });
 
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/694 still deletes the chat and reloads history when removing its bookmark throws", async () => {
@@ -614,7 +621,7 @@ describe("useAgentHistoryControls", () => {
         await expect(result.current.deleteChat("chats/agent__a.md")).rejects.toThrow();
       });
 
-      expect(Object.keys(bookmarks.urlBookmarkLookup)).toEqual([LINK_A]);
+      expect(bookmarks.items.map((entry) => entry.url)).toEqual([LINK_A]);
     });
 
     it("reports a saved chat as bookmarked when the Bookmarks pane holds its chat link", async () => {
@@ -691,9 +698,9 @@ describe("useAgentHistoryControls", () => {
         await result.current.setChatBookmarked("chats/agent__a.md", "Plan the launch", true);
       });
 
-      expect(bookmarks.urlBookmarkLookup[LINK_A]).toEqual(
-        expect.objectContaining({ type: "url", url: LINK_A, title: "Plan the launch" })
-      );
+      expect(bookmarks.items).toEqual([
+        expect.objectContaining({ type: "url", url: LINK_A, title: "Plan the launch" }),
+      ]);
       expect(Notice).toHaveBeenCalledWith("Bookmarked.");
     });
 
@@ -707,7 +714,7 @@ describe("useAgentHistoryControls", () => {
         await result.current.setChatBookmarked("chats/agent__a.md", "Plan the launch", false);
       });
 
-      expect(bookmarks.urlBookmarkLookup).toEqual({});
+      expect(bookmarks.items).toEqual([]);
       expect(Notice).toHaveBeenCalledWith("Removed from bookmarks.");
     });
 
@@ -728,7 +735,7 @@ describe("useAgentHistoryControls", () => {
       });
 
       expect(manager.ensureChatNote).toHaveBeenCalledWith(NATIVE_ID);
-      expect(Object.keys(bookmarks.urlBookmarkLookup)).toEqual([LINK_SAVED]);
+      expect(bookmarks.items.map((entry) => entry.url)).toEqual([LINK_SAVED]);
       expect(result.current.chatHistoryItems).toEqual([{ id: "chats/saved.md" }]);
     });
 
@@ -760,9 +767,9 @@ describe("useAgentHistoryControls", () => {
       });
 
       expect(manager.saveActiveSession).toHaveBeenCalledTimes(1);
-      expect(bookmarks.urlBookmarkLookup[LINK_SAVED]).toEqual(
-        expect.objectContaining({ type: "url", url: LINK_SAVED, title: "Saved chat" })
-      );
+      expect(bookmarks.items).toEqual([
+        expect.objectContaining({ type: "url", url: LINK_SAVED, title: "Saved chat" }),
+      ]);
       expect(Notice).toHaveBeenCalledWith("Bookmarked.");
     });
 
@@ -778,9 +785,9 @@ describe("useAgentHistoryControls", () => {
         await result.current.setActiveChatBookmarked(true);
       });
 
-      expect(bookmarks.urlBookmarkLookup[LINK_SAVED]).toEqual(
-        expect.objectContaining({ url: LINK_SAVED, title: "Renamed chat" })
-      );
+      expect(bookmarks.items).toEqual([
+        expect.objectContaining({ url: LINK_SAVED, title: "Renamed chat" }),
+      ]);
     });
 
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/702 removes the open chat's bookmark through its saved note without resaving the chat", async () => {
@@ -798,7 +805,7 @@ describe("useAgentHistoryControls", () => {
 
       expect(manager.getSessionSourcePath).toHaveBeenCalledWith("live-1");
       expect(manager.saveActiveSession).not.toHaveBeenCalled();
-      expect(bookmarks.urlBookmarkLookup).toEqual({});
+      expect(bookmarks.items).toEqual([]);
       expect(Notice).toHaveBeenCalledWith("Removed from bookmarks.");
     });
 
@@ -861,7 +868,7 @@ describe("useAgentHistoryControls", () => {
   describe("deleteChats()", () => {
     it("https://github.com/logancyang/obsidian-copilot/issues/3553 deletes every given chat, shows one notice with the count, and reloads the history once", async () => {
       const manager = makeManager();
-      const { result } = renderControls(manager, "project-1");
+      const { result } = renderControls(manager);
 
       await act(async () => {
         await result.current.deleteChats(["a", "b"]);
@@ -871,7 +878,7 @@ describe("useAgentHistoryControls", () => {
       expect(Notice).toHaveBeenCalledTimes(1);
       expect(Notice).toHaveBeenCalledWith("2 chats deleted from Copilot.");
       expect(manager.getChatHistoryItems).toHaveBeenCalledTimes(1);
-      expect(manager.getChatHistoryItems).toHaveBeenCalledWith("project-1");
+      expect(manager.getChatHistoryItems).toHaveBeenCalledWith(EVERY_CHAT_SCOPE);
     });
 
     it("https://github.com/logancyang/obsidian-copilot/issues/3553 keeps deleting the rest when one chat fails, and reports what was and was not deleted in one notice", async () => {
@@ -934,7 +941,7 @@ describe("useAgentHistoryControls", () => {
         await result.current.deleteChats(["chats/agent__a.md", "chats/saved.md"]);
       });
 
-      expect(Object.keys(bookmarks.urlBookmarkLookup)).toEqual([]);
+      expect(bookmarks.items.map((entry) => entry.url)).toEqual([]);
     });
   });
 
@@ -957,6 +964,23 @@ describe("useAgentHistoryControls", () => {
       expect(result.current.archivedChatItems).toEqual([
         { id: "chats/saved.md", archivedAt: 7_000 },
       ]);
+    });
+
+    it(`lets the user cancel before saving or stopping the open chat's task (${ISSUE_1135})`, async () => {
+      const manager = makeManager();
+      manager.getActiveSession.mockReturnValue({ internalId: "open" });
+      manager.getSessionChatIds.mockReturnValue([NATIVE_ID]);
+      manager.getRunningChatIds.mockReturnValue(new Set([NATIVE_ID]));
+      const { result } = renderControls(manager);
+
+      jest.mocked(confirmStopAndArchive).mockResolvedValue(false);
+      await act(() => result.current.setActiveChatArchived(true));
+
+      expect(confirmStopAndArchive).toHaveBeenCalledTimes(1);
+
+      expect(manager.saveActiveSession).not.toHaveBeenCalled();
+      expect(manager.closeChatSession).not.toHaveBeenCalled();
+      expect(manager.setChatArchived).not.toHaveBeenCalled();
     });
 
     it("https://github.com/Brevilabs/obsidian-copilot-private/issues/968 unarchives the open chat through its saved note without resaving the chat", async () => {
@@ -1011,6 +1035,18 @@ describe("useAgentHistoryControls", () => {
       expect((Notice as unknown as jest.Mock).mock.calls).toEqual([["2 chats archived."]]);
     });
 
+    it(`stops only the working chat in an already confirmed selection without asking twice (${ISSUE_1135})`, async () => {
+      const manager = makeManager();
+      manager.getRunningChatIds.mockReturnValue(new Set(["b"]));
+      const { result } = renderControls(manager);
+      await act(() => result.current.loadChatHistory());
+      await act(() => result.current.archiveChats(["a", "b"]));
+
+      expect(confirmStopAndArchive).not.toHaveBeenCalled();
+      expect(manager.closeChatSession.mock.calls).toEqual([["b"]]);
+      expect(result.current.chatHistoryItems).toHaveLength(0);
+    });
+
     it("https://github.com/logancyang/obsidian-copilot/issues/3553 keeps archiving the rest when one chat fails, and reports what was and was not archived in one notice", async () => {
       const manager = makeManager();
       manager.setChatArchived.mockImplementation(async (id: string) => {
@@ -1031,6 +1067,39 @@ describe("useAgentHistoryControls", () => {
       ]);
       expect(result.current.chatHistoryItems).toEqual([item("a")]);
       expect(result.current.archivedChatItems.map((chat) => chat.id)).toEqual(["b"]);
+    });
+  });
+
+  describe("closeSession()", () => {
+    it("shuts down the chat with the given id", async () => {
+      const manager = Object.assign(makeManager(), {
+        closeChatSession: jest.fn(async () => {}),
+      });
+      const { result } = renderControls(manager);
+      (Notice as unknown as jest.Mock).mockClear();
+
+      await act(async () => {
+        await result.current.closeSession("live-1");
+      });
+
+      expect(manager.closeChatSession).toHaveBeenCalledWith("live-1");
+      expect(Notice).not.toHaveBeenCalled();
+    });
+
+    it("resolves and shows the failure's message in a notice when the chat cannot be shut down", async () => {
+      const manager = Object.assign(makeManager(), {
+        closeChatSession: jest.fn(async () => {
+          throw new Error("agent is busy");
+        }),
+      });
+      const { result } = renderControls(manager);
+      (Notice as unknown as jest.Mock).mockClear();
+
+      await act(async () => {
+        await expect(result.current.closeSession("live-1")).resolves.toBeUndefined();
+      });
+
+      expect(Notice).toHaveBeenCalledWith("Could not shut down chat: agent is busy");
     });
   });
 });

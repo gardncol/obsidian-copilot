@@ -135,6 +135,16 @@ describe("BasicSettings", () => {
       expect(settingsStore.get(settingsAtom).autoAttachActiveNote).toBe(false);
     });
 
+    it("turns off the note selection toolbar from its switch, saying selecting text then no longer shows Add to chat (https://github.com/Brevilabs/obsidian-copilot-private/issues/1105)", () => {
+      render(<BasicSettings />);
+
+      const row = screen.getByText("Note selection toolbar").parentElement!.parentElement!;
+      expect(within(row).getByText(/selecting text no longer shows it/)).not.toBeNull();
+      fireEvent.click(within(row).getByRole("switch"));
+
+      expect(settingsStore.get(settingsAtom).noteSelectionToolbar).toBe(false);
+    });
+
     it("binds the Copilot folder input to the persisted root", () => {
       render(<BasicSettings />);
       expect(screen.getByLabelText<HTMLInputElement>("Copilot folder").value).toBe("copilot");
@@ -143,7 +153,7 @@ describe("BasicSettings", () => {
     it("rejects an invalid root on Apply without opening the confirm modal", () => {
       render(<BasicSettings />);
       fireEvent.change(screen.getByLabelText("Copilot folder"), { target: { value: "../escape" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       expect(Notice).toHaveBeenCalledTimes(1);
       expect(modalCtor).not.toHaveBeenCalled();
       expect(applyCopilotRootChange).not.toHaveBeenCalled();
@@ -154,7 +164,7 @@ describe("BasicSettings", () => {
       fireEvent.change(screen.getByLabelText("Copilot folder"), {
         target: { value: ".vault-config/plugins" },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
       expect(Notice).toHaveBeenCalledTimes(1);
       expect(modalCtor).not.toHaveBeenCalled();
@@ -165,7 +175,7 @@ describe("BasicSettings", () => {
       findCopilotRootFileConflict.mockReturnValue("ai.txt");
       render(<BasicSettings />);
       fireEvent.change(screen.getByLabelText("Copilot folder"), { target: { value: "ai.txt" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       expect(Notice).toHaveBeenCalledTimes(1);
       expect(modalCtor).not.toHaveBeenCalled();
       expect(applyCopilotRootChange).not.toHaveBeenCalled();
@@ -175,7 +185,7 @@ describe("BasicSettings", () => {
       copilotRootContainsNotes.mockReturnValue(true);
       render(<BasicSettings />);
       fireEvent.change(screen.getByLabelText("Copilot folder"), { target: { value: "existing" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
       expect(modalCtor).toHaveBeenCalledTimes(1);
       expect(capturedConfirmButtonText).toBe("Use folder");
@@ -194,7 +204,7 @@ describe("BasicSettings", () => {
       copilotRootContainsNotes.mockReturnValue(true);
       render(<BasicSettings />);
       fireEvent.change(screen.getByLabelText("Copilot folder"), { target: { value: "old-root" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
       expect(copilotRootContainsNotes).toHaveBeenCalledWith(expect.anything(), "old-root");
       expect(modalCtor).toHaveBeenCalledTimes(1);
@@ -204,7 +214,7 @@ describe("BasicSettings", () => {
     it("opens the confirm modal for a valid new root and applies the change on confirm", () => {
       render(<BasicSettings />);
       fireEvent.change(screen.getByLabelText("Copilot folder"), { target: { value: "ai" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       expect(modalCtor).toHaveBeenCalledTimes(1);
       expect(capturedConfirmButtonText).toBe("Change folder");
       expect(applyCopilotRootChange).not.toHaveBeenCalled();
@@ -215,7 +225,7 @@ describe("BasicSettings", () => {
 
     it("does nothing when Apply is pressed with the current root unchanged", () => {
       render(<BasicSettings />);
-      fireEvent.click(screen.getByRole("button", { name: "Apply Copilot folder" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       expect(modalCtor).not.toHaveBeenCalled();
       expect(applyCopilotRootChange).not.toHaveBeenCalled();
     });

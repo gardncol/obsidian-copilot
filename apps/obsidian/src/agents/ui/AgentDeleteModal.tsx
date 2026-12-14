@@ -62,7 +62,7 @@ export function AgentDeleteForm({
       {chatCount > 0 && (
         <p className="tw-m-0 tw-px-1 tw-text-ui-small tw-text-muted">
           {countOf(chatCount, "chat")} with {name} will be archived, not deleted. You can find{" "}
-          {chatCount === 1 ? "it" : "them"} under View archived.
+          {chatCount === 1 ? "it" : "them"} under Archive.
         </p>
       )}
       <p className="tw-m-0 tw-px-1 tw-text-ui-small tw-text-muted">

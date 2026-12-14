@@ -6,7 +6,6 @@ import type { BuiltinSkillRuntime } from "./skills/SkillManager";
 import { createAgentSessionManager, isCopilotToolOn, startCustomAgentChat } from "./index";
 import { loadAgentSessionPrompt } from "@/agents/agentSessionPrompt";
 import type { CustomAgentStore } from "@/agents/CustomAgentStore";
-import { trackTabStripShown } from "./ui/trackTabStripShown";
 import { AgentSessionManager } from "./session/AgentSessionManager";
 import { AgentModelPreloader } from "./session/AgentModelPreloader";
 import { reconcileBuiltinSkills } from "./skills/builtin/reconcileBuiltinSkills";
@@ -21,6 +20,11 @@ import { RecentUsageManager } from "@/utils/recentUsageManager";
 import { AGENT_DRAFT_CARD, AGENT_DRAFT_CARD_EXTENSION } from "@/agents/agentMode/agentDraftCard";
 
 jest.mock("@/constants", () => ({}));
+jest.mock("@/agents/agentMode/ui/AgentProfile", () => ({}));
+jest.mock("@/agents/ui/useAgentHomeSelection", () => ({}));
+jest.mock("@/agents/ui/useCustomAgents", () => ({ CustomAgentStoreContext: {} }));
+jest.mock("@/components/release-update/AgentHomeReleaseUpdate", () => ({}));
+jest.mock("@/projects/ui/ProjectInfoPopover", () => ({}));
 jest.mock("@/logger", () => ({ logError: jest.fn() }));
 jest.mock("@/miyo/MiyoClient", () => ({ MiyoClient: jest.fn() }));
 jest.mock("@/utils", () => ({ err2String: jest.fn() }));
@@ -101,10 +105,7 @@ jest.mock("./ui/permissionPrompter", () => ({
   createDefaultAskUserQuestionPrompter: jest.fn(),
 }));
 jest.mock("./ui/CopilotAgentView", () => ({}));
-jest.mock("./navigator/openSessionsSidebar", () => ({}));
-jest.mock("./navigator/ui/SessionsSidebarView", () => ({}));
 jest.mock("./ui/useBackendDescriptor", () => ({}));
-jest.mock("./ui/trackTabStripShown", () => ({ trackTabStripShown: jest.fn() }));
 jest.mock("./backends/opencode/opencodeProbePartition", () => ({}));
 jest.mock("./backends/opencode/opencodeModelResolve", () => ({}));
 jest.mock("./ui/AgentDefaultModelSetting", () => ({}));
@@ -324,12 +325,6 @@ describe("agentMode", () => {
 
       expect(resolved).toBe(agent);
       expect(loadAgentSessionPrompt).toHaveBeenCalledWith(store, "coco", "/vault");
-    });
-
-    it("tells the manager whether a tab strip holds its chats as the workspace layout changes for https://github.com/Brevilabs/obsidian-copilot-private/issues/849", () => {
-      const { manager } = createAgentSessionManager({} as App, plugin, customAgents);
-
-      expect(trackTabStripShown).toHaveBeenCalledWith(plugin, manager);
     });
 
     it("waits for each backend upgrade before preloading while other agents remain usable (https://github.com/Brevilabs/obsidian-copilot-private/issues/530)", async () => {

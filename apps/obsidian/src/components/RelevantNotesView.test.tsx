@@ -42,8 +42,8 @@ describe("RelevantNotesView", () => {
     });
 
     describe("getIcon()", () => {
-      it("shows the files icon", () => {
-        expect(makeView().view.getIcon()).toBe("files");
+      it("shows the same Waypoints icon as Relevant notes on Copilot home", () => {
+        expect(makeView().view.getIcon()).toBe("waypoints");
       });
     });
 
@@ -57,6 +57,30 @@ describe("RelevantNotesView", () => {
         );
 
         expect(onAddToChat).toHaveBeenCalledWith(mockNote);
+      });
+    });
+
+    describe("setEphemeralState()", () => {
+      it("puts the keyboard in the pane when Obsidian activates it with focus, which a pane with no note open has no control to take (https://github.com/Brevilabs/obsidian-copilot-private/issues/1139)", async () => {
+        const { view } = makeView();
+        document.body.appendChild(view.containerEl);
+        await act(() => view.onOpen());
+
+        view.setEphemeralState({ focus: true });
+
+        expect(document.activeElement).toBe(view.containerEl.children[1]);
+        view.containerEl.remove();
+      });
+
+      it("leaves the keyboard where it is for a state that asks for no focus", async () => {
+        const { view } = makeView();
+        document.body.appendChild(view.containerEl);
+        await act(() => view.onOpen());
+
+        view.setEphemeralState({ scroll: 3 });
+
+        expect(document.activeElement).toBe(document.body);
+        view.containerEl.remove();
       });
     });
 

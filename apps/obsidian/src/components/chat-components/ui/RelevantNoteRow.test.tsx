@@ -2,7 +2,7 @@
 import { RelevantNoteRow } from "@/components/chat-components/ui/RelevantNoteRow";
 import type { RelevantNoteEntry } from "@/miyo/findRelevantNotes";
 import { renderMarkdown } from "@/utils/renderMarkdown";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TFile } from "obsidian";
 import React from "react";
 
@@ -80,11 +80,35 @@ describe("RelevantNoteRow", () => {
       );
     });
 
-    it("names the note and states how strongly it matches", () => {
-      renderRow();
+    it("waits 400 ms of hovering before showing the note preview, so sweeping the pointer across rows opens nothing", () => {
+      jest.useFakeTimers();
+      try {
+        renderRow();
+        const title = screen.getByText("Design principles");
 
-      expect(screen.getByText("Design principles")).toBeTruthy();
+        fireEvent.mouseEnter(title);
+        act(() => jest.advanceTimersByTime(399));
+        expect(screen.queryByText("Similarity")).toBeNull();
+
+        fireEvent.mouseLeave(title);
+        act(() => jest.advanceTimersByTime(400));
+        expect(screen.queryByText("Similarity")).toBeNull();
+
+        fireEvent.mouseEnter(title);
+        act(() => jest.advanceTimersByTime(400));
+        expect(screen.getByText("Similarity")).toBeTruthy();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("shows a rounded percentage in the row and one decimal place beside Similarity in the preview", async () => {
+      renderRow({ note: entry({ score: 0.864 }) });
+
       expect(screen.getByText("86%")).toBeTruthy();
+      fireEvent.mouseEnter(screen.getByText("Design principles"));
+      const label = await screen.findByText("Similarity");
+      expect(label.nextElementSibling?.textContent).toBe("86.4%");
     });
 
     it("shows the vault folder that holds the note under its title", () => {
@@ -107,8 +131,8 @@ describe("RelevantNoteRow", () => {
     it("marks a note that is linked in either direction", () => {
       renderRow({ note: entry({ hasOutgoingLinks: true, hasBacklinks: true }) });
 
-      expect(screen.getByTitle("Outgoing link")).toBeTruthy();
-      expect(screen.getByTitle("Backlink")).toBeTruthy();
+      expect(screen.getByText("Outgoing link").className).toContain("tw-sr-only");
+      expect(screen.getByText("Backlink").closest("[title]")).toBeNull();
     });
 
     it("opens the note when its title is clicked", () => {
@@ -124,7 +148,7 @@ describe("RelevantNoteRow", () => {
       const onAddToChat = jest.fn();
       renderRow({ onAddToChat });
 
-      fireEvent.click(screen.getByTitle("Add to chat"));
+      fireEvent.click(screen.getByLabelText("Add to chat"));
 
       expect(onAddToChat).toHaveBeenCalledTimes(1);
     });

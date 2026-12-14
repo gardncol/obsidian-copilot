@@ -12,13 +12,10 @@ jest.mock("@/projects/ProjectFileManager", () => ({
   ProjectFileManager: { getInstance: jest.fn() },
 }));
 
-import { AgentProjectRowActions, leaveDeletedProject } from "@/projects/ui/AgentProjectRowActions";
 import type { ProjectConfig } from "@/aiParams";
-import { logError } from "@/logger";
+import { projectRowActions, revealProjectFolder } from "@/projects/ui/AgentProjectRowActions";
 import { ProjectFileManager } from "@/projects/ProjectFileManager";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { App } from "obsidian";
-import React from "react";
+import { App, Notice } from "obsidian";
 
 const PROJECT = { id: "garden", name: "Garden plans" } as ProjectConfig;
 
@@ -36,59 +33,28 @@ describe("AgentProjectRowActions", () => {
     mockConfirmModals.length = 0;
   });
 
-  describe("AgentProjectRowActions()", () => {
-    it("archives the project from the inline Archive button", () => {
-      const manager = mockFileManager();
-      render(<AgentProjectRowActions app={new App()} project={PROJECT} />);
-
-      fireEvent.click(screen.getByLabelText("Archive project Garden plans"));
-
-      expect(manager.setProjectArchived).toHaveBeenCalledWith("garden", true);
-    });
-
-    it("deletes the project and reports it once the confirmation is accepted", async () => {
-      const manager = mockFileManager();
-      const onDeleted = jest.fn();
-      render(<AgentProjectRowActions app={new App()} project={PROJECT} onDeleted={onDeleted} />);
-
-      fireEvent.click(screen.getByLabelText("Delete project Garden plans"));
-      await mockConfirmModals[0].onConfirm();
-
-      expect(manager.deleteProject).toHaveBeenCalledWith("garden");
-      expect(onDeleted).toHaveBeenCalledWith("garden");
+  describe("revealProjectFolder()", () => {
+    it("explains when the project folder is unavailable in the file explorer", () => {
+      revealProjectFolder(new App(), PROJECT);
+      expect(Notice).toHaveBeenCalledWith(
+        `Can't reveal "Garden plans" — its folder isn't visible in the file explorer.`
+      );
     });
   });
 
-  describe("leaveDeletedProject()", () => {
-    function sessionManager(activeProjectId: string, exit = Promise.resolve()) {
-      return { getActiveProjectId: () => activeProjectId, exitProject: jest.fn(() => exit) };
-    }
-
-    it("leaves the open project when that project is deleted", () => {
-      const manager = sessionManager("garden");
-
-      leaveDeletedProject(manager, "garden");
-
-      expect(manager.exitProject).toHaveBeenCalledTimes(1);
+  describe("projectRowActions()", () => {
+    it("archives the chosen project", async () => {
+      const manager = mockFileManager();
+      await projectRowActions({ app: new App(), project: PROJECT }).archive();
+      expect(manager.setProjectArchived).toHaveBeenCalledWith("garden", true);
     });
 
-    it("stays in the open project when a different project is deleted", () => {
-      const manager = sessionManager("garden");
-
-      leaveDeletedProject(manager, "kitchen");
-
-      expect(manager.exitProject).not.toHaveBeenCalled();
-    });
-
-    it("logs a failed exit instead of rejecting", async () => {
-      const failure = new Error("exit failed");
-      const exit = Promise.reject(failure);
-      const manager = sessionManager("garden", exit);
-
-      leaveDeletedProject(manager, "garden");
-      await exit.catch(() => undefined);
-
-      expect(logError).toHaveBeenCalledWith("[AgentMode] exit after delete failed", failure);
+    it("deletes the project only after confirmation", async () => {
+      const manager = mockFileManager();
+      projectRowActions({ app: new App(), project: PROJECT }).remove();
+      expect(manager.deleteProject).not.toHaveBeenCalled();
+      await mockConfirmModals[0].onConfirm();
+      expect(manager.deleteProject).toHaveBeenCalledWith("garden");
     });
   });
 });

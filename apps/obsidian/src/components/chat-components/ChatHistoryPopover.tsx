@@ -16,6 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { ChatIconWithAttention } from "@/components/chat-components/ChatIconWithAttention";
+import type { ChatChangedFile, ChatReply } from "@/agentMode/session/types";
 import { logError } from "@/logger";
 import { useSettingsValue } from "@/settings/model";
 import { sortByStrategy } from "@/utils/recentUsageManager";
@@ -36,6 +37,11 @@ export interface ChatHistoryItem {
   needsAttention?: boolean;
   pinnedAt?: number;
   archivedAt?: number;
+  unread?: true;
+  lastReplyAt?: number;
+  lastMessageAt?: number;
+  reply?: ChatReply;
+  changedFiles?: readonly ChatChangedFile[];
 }
 
 type ChatHistoryIconResolver = (
@@ -392,12 +398,15 @@ function ChatHistoryItem({
   getDeleteSummary,
 }: ChatHistoryItemProps) {
   const RowIcon = getIcon?.(chat) ?? MessageCircle;
+  // After a restart a chat's unread state lives only in the saved chat index, so the row reads its dot from there too.
+  // https://github.com/Brevilabs/obsidian-copilot-private/issues/1059
+  const needsAttention = chat.needsAttention || chat.unread === true;
   if (isEditing) {
     return (
       <div className="tw-flex tw-items-center tw-gap-2 tw-rounded-md tw-p-2">
         <ChatIconWithAttention
           icon={RowIcon}
-          needsAttention={chat.needsAttention}
+          needsAttention={needsAttention}
           iconClassName="tw-size-3 tw-text-muted"
         />
         <Input
@@ -448,8 +457,7 @@ function ChatHistoryItem({
       >
         <ChatIconWithAttention
           icon={RowIcon}
-          needsAttention={chat.needsAttention}
-          isSessionLive={isSessionOpen}
+          needsAttention={needsAttention}
           iconClassName="tw-size-3 tw-text-muted"
         />
         <span
@@ -462,10 +470,10 @@ function ChatHistoryItem({
         {getBadge?.(chat)}
 
         {isRunning && (
-          <LoaderCircle
-            className="tw-size-3.5 tw-shrink-0 tw-animate-spin tw-text-accent group-focus-within:tw-hidden group-hover:tw-hidden"
-            aria-label="Responding"
-          />
+          <span className="tw-flex tw-shrink-0 group-focus-within:tw-hidden group-hover:tw-hidden">
+            <LoaderCircle className="tw-size-3.5 tw-animate-spin tw-text-accent" />
+            <span className="tw-sr-only">Responding</span>
+          </span>
         )}
 
         <div
@@ -484,7 +492,7 @@ function ChatHistoryItem({
                   onDelete(chat.id);
                 }}
                 className="tw-size-5 tw-p-0 tw-text-error hover:tw-text-error"
-                title="Confirm delete"
+                aria-label="Confirm delete"
               >
                 <Check className="tw-size-3" />
               </Button>
@@ -496,7 +504,7 @@ function ChatHistoryItem({
                   onCancelDelete();
                 }}
                 className="tw-size-5 tw-p-0"
-                title="Cancel deletion"
+                aria-label="Cancel deletion"
               >
                 <X className="tw-size-3" />
               </Button>
@@ -509,7 +517,6 @@ function ChatHistoryItem({
                   variant="ghost"
                   className="tw-size-5 tw-p-0"
                   aria-label="Shut down"
-                  title="Shut down"
                   onClick={(event) => {
                     event.stopPropagation();
                     safeAsyncHandler(onCloseSession)(chat.id);
@@ -528,7 +535,7 @@ function ChatHistoryItem({
                   }
                 }}
                 className="tw-size-5 tw-p-0"
-                title="Open chat note"
+                aria-label="Open chat note"
               >
                 <FileText className="tw-size-3.5" />
               </Button>
@@ -552,7 +559,7 @@ function ChatHistoryItem({
                   onDelete(chat.id);
                 }}
                 className="tw-size-5 tw-p-0 tw-text-error hover:tw-text-error"
-                title="Delete file"
+                aria-label="Delete file"
               >
                 <Trash2 className="tw-size-3" />
               </Button>

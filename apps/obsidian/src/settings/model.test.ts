@@ -191,6 +191,41 @@ describe("model", () => {
       expect(dropped.agentMode).not.toHaveProperty("lastTeammate");
     });
 
+    it("keeps the project of the last chat started from the Copilot home and drops a value that is not a project id (https://github.com/Brevilabs/obsidian-copilot-private/issues/1137)", () => {
+      const base = { byok: {}, activeBackend: "opencode", backends: {} };
+      const kept = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMode: { ...base, lastProject: "fall-launch" },
+      } as unknown as CopilotSettings);
+      const dropped = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMode: { ...base, lastProject: 7 },
+      } as unknown as CopilotSettings);
+
+      expect(kept.agentMode.lastProject).toBe("fall-launch");
+      expect(dropped.agentMode).not.toHaveProperty("lastProject");
+    });
+
+    it("keeps the default teammate, adds none to settings saved before defaults, and drops a value that is not a name (https://github.com/Brevilabs/obsidian-copilot-private/issues/1141)", () => {
+      const base = { byok: {}, activeBackend: "opencode", backends: {} };
+      const kept = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMode: { ...base, defaultTeammate: "maya" },
+      } as unknown as CopilotSettings);
+      const before = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMode: { ...base, lastTeammate: "coco" },
+      } as unknown as CopilotSettings);
+      const dropped = sanitizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMode: { ...base, defaultTeammate: 7 },
+      } as unknown as CopilotSettings);
+
+      expect(kept.agentMode.defaultTeammate).toBe("maya");
+      expect(before.agentMode).not.toHaveProperty("defaultTeammate");
+      expect(dropped.agentMode).not.toHaveProperty("defaultTeammate");
+    });
+
     it("keeps a dismissed first-teammate banner dismissed and adds nothing for a user who never dismissed it (https://github.com/Brevilabs/obsidian-copilot-private/issues/939)", () => {
       const base = { byok: {}, activeBackend: "opencode", backends: {} };
       const dismissed = sanitizeSettings({
@@ -565,6 +600,18 @@ describe("model", () => {
       const sanitized = sanitizeSettings({ ...DEFAULT_SETTINGS, autoAttachActiveNote: false });
 
       expect(sanitized.autoAttachActiveNote).toBe(false);
+    });
+
+    it("shows the note selection toolbar for settings written before the field existed, and keeps a saved choice to turn it off (https://github.com/Brevilabs/obsidian-copilot-private/issues/1105)", () => {
+      const withoutField = { ...DEFAULT_SETTINGS } as unknown as Record<string, unknown>;
+      delete withoutField.noteSelectionToolbar;
+
+      expect(
+        sanitizeSettings(withoutField as unknown as CopilotSettings).noteSelectionToolbar
+      ).toBe(true);
+      expect(
+        sanitizeSettings({ ...DEFAULT_SETTINGS, noteSelectionToolbar: false }).noteSelectionToolbar
+      ).toBe(false);
     });
 
     it("drops a persisted global output cap so it cannot truncate answers again (https://github.com/logancyang/obsidian-copilot-preview/issues/312)", () => {

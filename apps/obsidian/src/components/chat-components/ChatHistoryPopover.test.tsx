@@ -37,7 +37,7 @@ describe("ChatHistoryPopover", () => {
       fireEvent.click(screen.getByText("History"));
       expect(screen.queryByText(/^Summary for/)).toBeNull();
 
-      fireEvent.click(screen.getAllByTitle("Delete file")[0]);
+      fireEvent.click(screen.getAllByLabelText("Delete file")[0]);
 
       expect(screen.getAllByText(/^Summary for/)).toHaveLength(1);
     });
@@ -57,7 +57,7 @@ describe("ChatHistoryPopover", () => {
       );
       fireEvent.click(screen.getByText("History"));
 
-      await act(async () => fireEvent.click(screen.getAllByTitle("Open chat note")[1]));
+      await act(async () => fireEvent.click(screen.getAllByLabelText("Open chat note")[1]));
 
       expect(onOpenSourceFile).toHaveBeenCalledWith(history[1].id);
       expect(onLoadChat).not.toHaveBeenCalled();
@@ -79,7 +79,6 @@ describe("ChatHistoryPopover", () => {
         </ChatHistoryPopover>
       );
       fireEvent.click(screen.getByText("History"));
-      expect(screen.getAllByLabelText("Running")).toHaveLength(1);
       const button = screen.getByRole("button", { name: "Shut down" });
       fireEvent.keyDown(button, { key: "Enter" });
       await act(async () => fireEvent.click(button));
@@ -91,7 +90,6 @@ describe("ChatHistoryPopover", () => {
           <button type="button">History</button>
         </ChatHistoryPopover>
       );
-      expect(screen.queryByLabelText("Running")).toBeNull();
       expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
       expect(screen.getByText("Open research")).toBeTruthy();
       expect(screen.getByText("Saved research")).toBeTruthy();
@@ -101,7 +99,7 @@ describe("ChatHistoryPopover", () => {
       expect(onLoadChat).toHaveBeenCalledWith(history[0].id);
     });
 
-    it(`${issue} keeps the live-session dot while showing the responding spinner`, () => {
+    it("shows the responding spinner and no loaded-session dot for https://github.com/Brevilabs/obsidian-copilot-private/issues/1121", () => {
       render(
         <ChatHistoryPopover
           chatHistory={history}
@@ -117,8 +115,26 @@ describe("ChatHistoryPopover", () => {
       );
 
       fireEvent.click(screen.getByText("History"));
-      expect(screen.getByLabelText("Responding")).toBeTruthy();
-      expect(screen.getAllByLabelText("Running")).toHaveLength(2);
+      expect(screen.getByText("Responding")).toBeTruthy();
+      expect(screen.queryByText("Running")).toBeNull();
+    });
+
+    it("https://github.com/Brevilabs/obsidian-copilot-private/issues/1059 marks a chat that is unread only in the saved chat index, as after a restart, with the unread dot", () => {
+      render(
+        <ChatHistoryPopover
+          chatHistory={[{ ...history[0], unread: true }, history[1]]}
+          onUpdateTitle={jest.fn()}
+          onDeleteChat={async () => {}}
+        >
+          <button type="button">History</button>
+        </ChatHistoryPopover>
+      );
+      fireEvent.click(screen.getByText("History"));
+
+      const unreadDot = (title: string) =>
+        screen.getByTitle(title).parentElement?.querySelector("[data-attention-dot]");
+      expect(unreadDot(history[0].title)).not.toBeNull();
+      expect(unreadDot(history[1].title)).toBeNull();
     });
   });
 });

@@ -18,7 +18,7 @@ export function RelevantNotesToolbar({
   const labelId = useId();
 
   return (
-    <div className="tw-flex tw-flex-none tw-items-center tw-gap-2 tw-border-0 tw-border-b tw-border-solid tw-border-border tw-px-3 tw-py-2">
+    <div className="tw-flex tw-flex-none tw-items-center tw-gap-2 tw-border-0 tw-border-b tw-border-solid tw-border-border tw-px-[18px] tw-py-2">
       <div className="tw-flex tw-min-w-0 tw-flex-1 tw-items-center tw-gap-1.5 tw-text-xs tw-text-faint">
         <span className="tw-shrink-0">Relevant to</span>
         {activeFileName ? (
@@ -31,10 +31,7 @@ export function RelevantNotesToolbar({
         )}
       </div>
       {liveUpdate && (
-        <div
-          title="Re-rank these notes while you write"
-          className="tw-flex tw-shrink-0 tw-items-center tw-gap-1.5 tw-text-xs"
-        >
+        <div className="tw-flex tw-shrink-0 tw-items-center tw-gap-1.5 tw-text-xs">
           {/* A div with role="switch" cannot be named or activated by a <label>. https://github.com/Brevilabs/obsidian-copilot-private/issues/362 */}
           <span
             id={labelId}

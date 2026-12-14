@@ -164,12 +164,7 @@ export const SkillRow: React.FC<SkillRowProps> = ({
         // https://github.com/logancyang/obsidian-copilot-preview/issues/118
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              title="More actions"
-              aria-label={`More actions for ${skill.name}`}
-            >
+            <Button variant="ghost" size="icon" aria-label={`More actions for ${skill.name}`}>
               <MoreVertical className="tw-size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -286,7 +281,7 @@ const MirroredLockdownMenu: React.FC<{
     "data-[highlighted]:tw-bg-transparent data-[highlighted]:tw-text-faint"
   );
   return (
-    <TooltipProvider delayDuration={120}>
+    <TooltipProvider>
       <DropdownMenuItem className="tw-gap-2.5 tw-text-ui-small" onSelect={onMigrate}>
         <Move className="tw-size-3.5" aria-hidden="true" />
         Migrate to shared folder

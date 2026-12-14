@@ -42,7 +42,7 @@ describe("AgentDeleteModal", () => {
       renderForm();
 
       const chats = screen.getByText(
-        "23 chats with Coco will be archived, not deleted. You can find them under View archived."
+        "23 chats with Coco will be archived, not deleted. You can find them under Archive."
       );
       expect(chats.closest("ul")).toBeNull();
       expect(
@@ -61,7 +61,7 @@ describe("AgentDeleteModal", () => {
       expect(screen.queryByText("Coco's face")).toBeNull();
       expect(
         screen.getByText(
-          "1 chat with Coco will be archived, not deleted. You can find it under View archived."
+          "1 chat with Coco will be archived, not deleted. You can find it under Archive."
         )
       ).not.toBeNull();
     });
